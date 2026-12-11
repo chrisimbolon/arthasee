@@ -93,8 +93,8 @@ jobs:
           # commit of the last deploy that passed its health check
           # (written by the last step of this workflow). Covers a
           # superseded queued run and a failed deploy, which a plain
-          # github.event.before diff would silently skip. No marker yet
-          # (first run after this change) -> github.event.before, as before.
+          # github.event.before diff would silently skip. No valid
+          # marker -> deploy EVERYTHING (see the else branch below).
           LAST_DEPLOYED=$(ssh -o ConnectTimeout=15 ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }} \
             "cat /home/apps/arthasee/.last_deployed_sha 2>/dev/null" 2>/dev/null || true)
           LAST_DEPLOYED=$(echo "$LAST_DEPLOYED" | tr -d '[:space:]')
@@ -102,8 +102,16 @@ jobs:
             BASE_SHA="$LAST_DEPLOYED"
             echo "Base: last successful deploy $BASE_SHA (droplet marker)"
           else
-            BASE_SHA="${{ github.event.before }}"
-            echo "Base: no deploy marker on the droplet yet -- using github.event.before ($BASE_SHA)"
+            # 11 Dec 2026 (run #639) -- no valid marker means we cannot
+            # know what is live: first run, a lost marker, or SSH down.
+            # Falling back to github.event.before covered only THIS push
+            # and skipped the backend change of the failed push before
+            # it (#638), leaving a stale container on a green run. Same
+            # rule as the checks below: when unsure, deploy everything.
+            echo "backend=true"  >> $GITHUB_OUTPUT
+            echo "frontend=true" >> $GITHUB_OUTPUT
+            echo "⚠️  No valid deploy marker on the droplet -- deploying EVERYTHING to be safe"
+            exit 0
           fi
 
           # Defensive fallback: on an unusual event where `before` is
