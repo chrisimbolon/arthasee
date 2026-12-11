@@ -29,6 +29,7 @@ import {
 import {
   AlertTriangle, ClipboardList, Clock, History, Loader2, Package, Pencil, Plus, X,
 } from "lucide-react";
+import RupiahInput, { toRupiahValue } from "@/components/form/RupiahInput";
 import ServiceItemsPanel from "@/components/service/ServiceItemsPanel";
 import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, Suspense, useEffect, useMemo, useState } from "react";
@@ -200,7 +201,8 @@ function PartFormModal({
     name: editingPart?.name ?? "",
     sku: editingPart?.sku ?? "",
     unit: editingPart?.unit ?? "pcs",
-    unit_price: editingPart?.unit_price ?? "",
+    // 11 Dec 2026 — "250000.00" -> "250000" for RupiahInput; Number() reads both.
+    unit_price: toRupiahValue(editingPart?.unit_price),
     minimum_stock: editingPart?.minimum_stock ?? "",
     item_type: (editingPart?.item_type ?? "SPARE_PART") as ItemType,
     vehicle_brand: (editingPart?.vehicle_brand ?? "") as VehicleBrand,
@@ -282,8 +284,8 @@ function PartFormModal({
             </div>
           </div>
           <div style={{ marginBottom: 6 }}>
-            <label className="label">Harga Jual (Rp)</label>
-            <input className="input" type="number" min={0} value={form.unit_price} onChange={(e) => setForm({ ...form, unit_price: e.target.value })} placeholder="0" />
+            <label className="label" htmlFor="part-unit-price">Harga Jual</label>
+            <RupiahInput id="part-unit-price" value={form.unit_price} onChange={(v) => setForm({ ...form, unit_price: v })} />
           </div>
           {isEdit && editingPart && (
             <div style={{ fontSize: 12, color: "var(--steel)", marginBottom: 14 }}>

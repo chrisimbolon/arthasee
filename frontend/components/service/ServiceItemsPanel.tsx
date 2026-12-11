@@ -17,6 +17,8 @@
 //   - Add / edit in a pop-up, the same shape as Tambah Part. The class prices
 //     sit behind "Harga berbeda untuk kelas tertentu" with a live preview.
 //   - History and (de)activate behind a "⋯" menu, so nothing is cut off.
+//   - 11 Dec 2026, same day: every price is a RupiahInput (components/form/),
+//     "30.000" with a thousands separator, digits only, no spinner arrows.
 //   - Three summary cards, the third counting vehicles with no usable Jenis
 //     Bodi — they are charged the default price (Roadmap Open Decision #46).
 //
@@ -29,6 +31,7 @@ import {
 } from "@/lib/api/service";
 import { AlertTriangle, History, Loader2, Pencil, Plus, Search, X } from "lucide-react";
 import Link from "next/link";
+import RupiahInput, { toRupiahValue } from "@/components/form/RupiahInput";
 import { CSSProperties, FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 // ── Money ─────────────────────────────────────────────────────────
@@ -108,12 +111,12 @@ function toForm(item?: ServiceItem): PriceForm {
   if (item) {
     for (const c of VEHICLE_CLASSES) {
       const v = item.class_prices[c];
-      class_prices[c] = v ? String(Math.round(toNumber(v))) : "";
+      class_prices[c] = toRupiahValue(v); // "40000.00" -> "40000"; never rounds a real decimal away
     }
   }
   return {
     name: item?.name ?? "",
-    default_price: item ? String(Math.round(toNumber(item.default_price))) : "",
+    default_price: toRupiahValue(item?.default_price),
     useClassPrices: VEHICLE_CLASSES.some((c) => class_prices[c] !== ""),
     class_prices,
   };
@@ -212,9 +215,9 @@ function ServiceItemFormModal({ item, onClose, onSaved }: {
 
         <div style={{ marginBottom: 14 }}>
           <label className="label" htmlFor="jasa-default">Harga Default</label>
-          <input id="jasa-default" className="input mono" type="number" min={0} inputMode="numeric" required
-            value={form.default_price} disabled={saving} placeholder="mis. 300000" style={{ maxWidth: 220 }}
-            onChange={(e) => setForm({ ...form, default_price: e.target.value })} />
+          <RupiahInput id="jasa-default" required value={form.default_price} disabled={saving}
+            placeholder="mis. 300.000" style={{ maxWidth: 240 }}
+            onChange={(v) => setForm({ ...form, default_price: v })} />
           <div style={{ fontSize: 12, color: "var(--steel)", marginTop: 4 }}>
             Dipakai untuk semua kelas kendaraan, kecuali yang diisi di bawah.
           </div>
@@ -232,9 +235,8 @@ function ServiceItemFormModal({ item, onClose, onSaved }: {
               {VEHICLE_CLASSES.map((c) => (
                 <div key={c}>
                   <label htmlFor={`jasa-class-${c}`} style={{ display: "block", fontSize: 12, color: "var(--ink-soft)", marginBottom: 3 }}>{c}</label>
-                  <input id={`jasa-class-${c}`} className="input mono" type="number" min={0} inputMode="numeric"
-                    value={form.class_prices[c]} disabled={saving} placeholder="= default"
-                    onChange={(e) => setForm({ ...form, class_prices: { ...form.class_prices, [c]: e.target.value } })} />
+                  <RupiahInput id={`jasa-class-${c}`} value={form.class_prices[c]} disabled={saving} placeholder="= default"
+                    onChange={(v) => setForm({ ...form, class_prices: { ...form.class_prices, [c]: v } })} />
                 </div>
               ))}
             </div>
