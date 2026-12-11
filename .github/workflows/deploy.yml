@@ -155,7 +155,19 @@ jobs:
           # step entirely, on a green run, with nothing in the log
           # calling it out. Same class of silent-skip bug as the
           # HEAD~1 fix earlier tonight, different specific trigger.
-          if echo "$CHANGED" | grep -qE "^backend/|^docker-compose\.yml$|^docker-compose\.prod\.yml$"; then
+          # 11 Dec 2026 -- self-heal: if production does not run the
+          # newest backend image on the droplet (a deploy that built but
+          # never recreated, as in Roadmap #41), redeploy the backend
+          # whatever the diff says. Cannot tell (SSH down) -> redeploy.
+          PROD_IMAGE_STATE=$(ssh -o ConnectTimeout=15 ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }} \
+            'r=$(docker inspect arthasee_backend --format "{{.Image}}" 2>/dev/null); l=$(docker image inspect arthasee-arthasee_backend:latest --format "{{.Id}}" 2>/dev/null); if [ -n "$r" ] && [ "$r" = "$l" ]; then echo current; else echo stale; fi' \
+            2>/dev/null < /dev/null || echo unknown)
+          echo "Production backend image: $PROD_IMAGE_STATE"
+
+          if [ "$PROD_IMAGE_STATE" != "current" ]; then
+            echo "backend=true"  >> $GITHUB_OUTPUT
+            echo "🩹 Production is not running the newest backend image ($PROD_IMAGE_STATE) — will rebuild Django"
+          elif echo "$CHANGED" | grep -qE "^backend/|^docker-compose\.yml$|^docker-compose\.prod\.yml$"; then
             echo "backend=true"  >> $GITHUB_OUTPUT
             echo "✅ Backend/compose changed — will rebuild Django"
           else
@@ -241,11 +253,15 @@ jobs:
       # verification failed" before ssh-keyscan ever ran.
       - name: Pull latest code on droplet
         run: |
+          # 11 Dec 2026 -- { ... }: bash reads the whole script before
+          # running it, so no command can swallow the rest (Roadmap #41).
           ssh ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }} bash << 'ENDSSH'
+          {
             set -e
             cd /home/apps/arthasee
             echo "=== Pulling latest code ==="
-            git pull origin main
+            git pull origin main < /dev/null
+          }
           ENDSSH
 
       # ── 7. Upload .env (always) ───────────────────────────────
@@ -270,7 +286,20 @@ jobs:
       - name: Deploy backend
         if: steps.changes.outputs.backend == 'true'
         run: |
-          ssh ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }} bash << 'ENDSSH'
+          # 11 Dec 2026 -- ROADMAP #41, FOUND. This step went green for
+          # weeks without ever recreating the container. The script
+          # reaches bash on stdin, and the first `docker compose run`
+          # (migrate) read the REST of the script as its own input: bash
+          # hit EOF, exited 0, and the recreate plus every verification
+          # gate below never ran. Three guards now:
+          #   1. the remote script is one { ... } block -- bash reads all
+          #      of it before running any of it;
+          #   2. every `docker compose run` gets -T and </dev/null;
+          #   3. the script must print DEPLOY_BACKEND_REACHED_END last,
+          #      or this step fails -- any future truncation is loud.
+          set -o pipefail
+          ssh ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }} bash << 'ENDSSH' | tee /tmp/deploy-backend.log
+          {
             set -e
             cd /home/apps/arthasee
 
@@ -303,8 +332,8 @@ jobs:
             done
 
             echo "=== Running migrations ==="
-            $COMPOSE run --rm arthasee_backend \
-              python manage.py migrate --noinput
+            $COMPOSE run --rm -T arthasee_backend \
+              python manage.py migrate --noinput < /dev/null
 
             echo "=== Verifying migrations actually applied ==="
             # Extended to inventory alongside service — the Sprint 1
@@ -316,8 +345,8 @@ jobs:
             # 11 Dec 2026 -- every app, not just service + inventory:
             # Phase 21 added migrations to workorders, estimates and
             # invoicing that this check could not see.
-            MIGRATION_STATUS=$($COMPOSE run --rm arthasee_backend \
-              python manage.py showmigrations)
+            MIGRATION_STATUS=$($COMPOSE run --rm -T arthasee_backend \
+              python manage.py showmigrations < /dev/null)
             echo "$MIGRATION_STATUS"
             if echo "$MIGRATION_STATUS" | grep -q "\[ \]"; then
               echo "❌ Unapplied migration(s) detected (see the [ ] rows above) — deploy is not actually complete."
@@ -326,8 +355,8 @@ jobs:
             echo "✅ All migrations applied, every app"
 
             echo "=== Collecting static files ==="
-            $COMPOSE run --rm arthasee_backend \
-              python manage.py collectstatic --noinput
+            $COMPOSE run --rm -T arthasee_backend \
+              python manage.py collectstatic --noinput < /dev/null
 
             # ── Recreate backend ──────────────────────────────
             # Replaced the old stop/rm/up dance entirely.
@@ -354,7 +383,7 @@ jobs:
             if ! docker ps -a --format '{{.Names}}' | grep -q '^arthasee_backend$'; then
               echo "❌ Container does not exist immediately after 'docker compose up -d'."
               echo "=== docker compose up output, run again in foreground for full detail ==="
-              $COMPOSE up --no-deps arthasee_backend 2>&1 | head -60 || true
+              $COMPOSE up --no-deps arthasee_backend < /dev/null 2>&1 | head -60 || true
               exit 1
             fi
             echo "✅ Container exists: $(docker ps -a --filter name=arthasee_backend --format '{{.Status}}')"
@@ -388,7 +417,13 @@ jobs:
             docker logs arthasee_backend --tail 40 2>&1 || true
 
             echo "=== Backend restarted ==="
+            echo "DEPLOY_BACKEND_REACHED_END"
+          }
           ENDSSH
+          if ! grep -qx "DEPLOY_BACKEND_REACHED_END" /tmp/deploy-backend.log; then
+            echo "::error::The remote deploy script stopped before its last line -- the backend container was NOT verifiably recreated. Do not trust this deploy."
+            exit 1
+          fi
 
 
       # Steps 9-10 from the original DevelopIndo pattern are gone
@@ -402,7 +437,9 @@ jobs:
       # ── 9. Health check + Caddy reload (always) ───────────────
       - name: Health check and Caddy reload
         run: |
+          # 11 Dec 2026 -- { ... } as in "Deploy backend" (Roadmap #41).
           ssh ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }} bash << 'ENDSSH'
+          {
             echo "=== Waiting for backend health ==="
             for i in $(seq 1 30); do
               CODE=$(docker exec arthasee_backend \
@@ -426,6 +463,21 @@ jobs:
               && echo "✅ Caddy reloaded!" \
               || echo "⚠️  Caddy reload skipped"
 
+            # 11 Dec 2026 -- a healthy OLD container answered this check
+            # for weeks (Roadmap #41). The deploy is complete only when
+            # production runs the newest backend image on the droplet.
+            echo "=== Verifying production runs the newest backend image ==="
+            RUNNING_IMAGE=$(docker inspect arthasee_backend --format '{{.Image}}' 2>/dev/null)
+            LATEST_IMAGE=$(docker image inspect arthasee-arthasee_backend:latest --format '{{.Id}}' 2>/dev/null)
+            echo "Running: $RUNNING_IMAGE"
+            echo "Newest:  $LATEST_IMAGE"
+            if [ -z "$RUNNING_IMAGE" ] || [ "$RUNNING_IMAGE" != "$LATEST_IMAGE" ]; then
+              echo "❌ arthasee_backend is NOT running the newest backend image — production is stale."
+              echo "❌ No deploy marker written; the next push redeploys the backend automatically."
+              exit 1
+            fi
+            echo "✅ Production runs the newest backend image"
+
             echo "=== Deploy complete! ==="
             cd /home/apps/arthasee
             echo "$(date) | $(git rev-parse --short HEAD) | OK" >> deploy.log
@@ -433,4 +485,5 @@ jobs:
             # the next deploy diffs against this commit (step 3).
             echo "${{ github.sha }}" > .last_deployed_sha
             docker ps | grep arthasee
+          }
           ENDSSH
