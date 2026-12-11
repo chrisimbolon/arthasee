@@ -213,6 +213,72 @@ textarea {
   background: var(--paper);
 }
 
+/* ── Navigation: hover + selected (11 Dec 2026) ─────────────────────
+   Colours live HERE, never in a nav item's inline style: an inline
+   color/background always beats :hover, which is why the sidebar showed
+   the selected item but no hover at all. The selected item is marked
+   with aria-current="page" (links) or aria-selected="true" (tab
+   buttons), so one attribute drives both the look and what a screen
+   reader announces. New nav items: use these classes, set only layout
+   (padding, gap, size) inline. */
+.nav-item {
+  color: var(--ink-soft);
+  background: transparent;
+  font-weight: 500;
+  text-decoration: none;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.nav-item:hover {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.nav-item[aria-current="page"] {
+  background: var(--rust-light);
+  color: var(--rust);
+  font-weight: 600;
+}
+
+.nav-item[aria-current="page"]:hover {
+  color: var(--rust-dark);
+}
+
+.subnav-tab {
+  color: var(--steel);
+  background: none;
+  font-weight: 500;
+  text-decoration: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.subnav-tab:hover {
+  color: var(--ink);
+  border-bottom-color: var(--steel-lt);
+}
+
+.subnav-tab[aria-current="page"],
+.subnav-tab[aria-selected="true"] {
+  color: var(--rust);
+  font-weight: 600;
+  border-bottom-color: var(--rust);
+}
+
+.subnav-tab[aria-current="page"]:hover,
+.subnav-tab[aria-selected="true"]:hover {
+  color: var(--rust-dark);
+  border-bottom-color: var(--rust);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-item,
+  .subnav-tab {
+    transition: none;
+  }
+}
+
 :focus-visible {
   outline: 2.5px solid var(--rust);
   outline-offset: 2px;

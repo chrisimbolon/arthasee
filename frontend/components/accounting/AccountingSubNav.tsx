@@ -54,12 +54,11 @@ export default function AccountingSubNav() {
           <Link
             key={item.href}
             href={item.href}
-            style={{
-              fontSize: 13.5, fontWeight: active ? 600 : 500, padding: "0 2px 10px",
-              color: active ? "var(--rust)" : "var(--steel)",
-              borderBottom: active ? "2px solid var(--rust)" : "2px solid transparent",
-              marginBottom: -1,
-            }}
+            // 11 Dec 2026 — colours, hover and the selected underline come
+            // from .subnav-tab in globals.css; only layout stays inline.
+            className="subnav-tab"
+            aria-current={active ? "page" : undefined}
+            style={{ fontSize: 13.5, padding: "0 2px 10px", marginBottom: -1 }}
           >
             {item.label}
           </Link>

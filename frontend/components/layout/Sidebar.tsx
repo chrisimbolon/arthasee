@@ -58,7 +58,9 @@ export default function Sidebar() {
     });
   }, []);
 
-  const settingsActive = pathname === "/dashboard/settings/organization";
+  // 11 Dec 2026 — selected on every Pengaturan page (Periode Akuntansi too),
+  // not only on Profil Bengkel.
+  const settingsActive = pathname.startsWith("/dashboard/settings/");
 
   return (
     <aside style={{ width: 240, minHeight: "100vh", background: "var(--paper-3)", borderRight: "1px solid var(--line)", display: "flex", flexDirection: "column", padding: "22px 16px" }}>
@@ -101,18 +103,21 @@ export default function Sidebar() {
           // not a blanket startsWith() for everyone, since I can't
           // verify every other existing page doesn't rely on the
           // exact-match quirk in some way not visible here.
-          const active = (item.href.startsWith("/dashboard/accounting") || item.href.startsWith("/dashboard/purchasing"))
-            ? pathname.startsWith(item.href.startsWith("/dashboard/accounting") ? "/dashboard/accounting" : "/dashboard/purchasing")
+          // 11 Dec 2026 — /dashboard/inventory joins the sections whose
+          // sub-pages keep their item selected (Stock Opname lives under it).
+          // Same result as before for Akuntansi and Pembelian.
+          const sectionPrefix = ["/dashboard/accounting", "/dashboard/purchasing", "/dashboard/inventory"]
+            .find((prefix) => item.href.startsWith(prefix));
+          const active = sectionPrefix
+            ? pathname === sectionPrefix || pathname.startsWith(`${sectionPrefix}/`)
             : pathname === item.href;
           const Icon = item.icon;
           return (
+            // 11 Dec 2026 — hover + selected colours come from .nav-item in
+            // globals.css; inline colours here used to block :hover entirely.
             <Link key={item.href} href={item.href}
-              style={{
-                display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", borderRadius: 6,
-                fontSize: 14, fontWeight: active ? 600 : 500,
-                color: active ? "var(--rust)" : "var(--ink-soft)",
-                background: active ? "var(--rust-light)" : "transparent",
-              }}>
+              className="nav-item" aria-current={active ? "page" : undefined}
+              style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", borderRadius: 6, fontSize: 14 }}>
               <Icon size={17} />
               {item.label}
             </Link>
@@ -122,13 +127,8 @@ export default function Sidebar() {
 
       <div style={{ borderTop: "1px solid var(--line)", paddingTop: 14, marginTop: 14 }}>
         <Link href="/dashboard/settings/organization"
-          style={{
-            display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", borderRadius: 6,
-            fontSize: 13.5, fontWeight: settingsActive ? 600 : 500,
-            color: settingsActive ? "var(--rust)" : "var(--ink-soft)",
-            background: settingsActive ? "var(--rust-light)" : "transparent",
-            marginBottom: 10,
-          }}>
+          className="nav-item" aria-current={settingsActive ? "page" : undefined}
+          style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", borderRadius: 6, fontSize: 13.5, marginBottom: 10 }}>
           <Settings size={16} /> Pengaturan Bengkel
         </Link>
         <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 2 }}>{user?.full_name}</div>

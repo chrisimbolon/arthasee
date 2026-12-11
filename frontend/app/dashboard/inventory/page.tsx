@@ -872,12 +872,11 @@ function InventoryContent() {
             <button key={t.key} type="button" role="tab" id={`inventory-tab-${t.key}`}
               aria-selected={active} aria-controls="inventory-tabpanel"
               onClick={() => selectTab(t.key)}
+              // 11 Dec 2026 — colours/hover/underline from .subnav-tab
+              // (globals.css), driven by aria-selected; a 3px underline here.
+              className="subnav-tab"
               style={{
-                background: "none", border: "none", cursor: "pointer",
-                borderBottom: active ? "3px solid var(--rust)" : "3px solid transparent",
-                marginBottom: -1, padding: "10px 16px",
-                fontSize: 15, fontWeight: active ? 700 : 500,
-                color: active ? "var(--rust-dark)" : "var(--steel)",
+                borderBottomWidth: 3, marginBottom: -1, padding: "10px 16px", fontSize: 15,
                 display: "inline-flex", alignItems: "center", gap: 8,
               }}>
               {t.label}
