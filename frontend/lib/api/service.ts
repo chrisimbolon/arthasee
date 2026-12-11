@@ -479,6 +479,22 @@ export function isVehicleClass(value: string): value is VehicleClass {
   return (VEHICLE_CLASSES as readonly string[]).includes(value);
 }
 
+// 11 Dec 2026 — the frontend twin of normalise_vehicle_class() in
+// backend/apps/service/models.py, which decides the price a customer pays:
+// "suv", " SUV ", "Pick up", "pickup" -> the class; blank or off-list (e.g.
+// "edan", "Compact") -> "" = no class = the jasa's default price. Same key rule
+// as the backend's _class_key(): lower-case, drop all whitespace and "-".
+// Change the two together.
+function vehicleClassKey(value: string): string {
+  return value.toLowerCase().replace(/\s+/g, "").replace(/-/g, "");
+}
+
+export function normaliseVehicleClass(value: string | null | undefined): VehicleClass | "" {
+  if (!value) return "";
+  const key = vehicleClassKey(value);
+  return VEHICLE_CLASSES.find((c) => vehicleClassKey(c) === key) ?? "";
+}
+
 export interface ServiceItem {
   id:            string;
   name:          string;
