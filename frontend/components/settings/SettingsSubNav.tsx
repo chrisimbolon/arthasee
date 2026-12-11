@@ -13,8 +13,9 @@ import { usePathname } from "next/navigation";
 const SUBNAV = [
   { href: "/dashboard/settings/organization", label: "Profil Bengkel" },
   { href: "/dashboard/settings/accounting-period", label: "Periode Akuntansi" },
-  // 20 Oct 2026 (Phase 21, Task 21.3) — Made's per-class jasa prices.
-  { href: "/dashboard/settings/service-items", label: "Daftar Jasa" },
+  // Daftar Jasa (Phase 21, Task 21.3) left Pengaturan on 11 Dec 2026: it is
+  // now the "Jasa" tab of Spare Parts & Jasa (/dashboard/inventory?tab=jasa).
+  // Its old route redirects there.
 ];
 
 export default function SettingsSubNav() {

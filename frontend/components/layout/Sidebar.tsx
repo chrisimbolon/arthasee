@@ -17,7 +17,9 @@ const NAV = [
   { href: "/dashboard/appointments", icon: Calendar,      label: "Janji Temu" },  
   { href: "/dashboard/customers", icon: Users,            label: "Pelanggan" },
   { href: "/dashboard/vehicles",  icon: Car,              label: "Kendaraan" },
-  { href: "/dashboard/inventory", icon: Package,          label: "Spare Parts & Fluids" },
+  // 11 Dec 2026 — "Spare Parts & Fluids" became "Spare Parts & Jasa": the page
+  // now holds Daftar Jasa as a second tab (Made looked for jasa here).
+  { href: "/dashboard/inventory", icon: Package,          label: "Spare Parts & Jasa" },
   { href: "/dashboard/purchasing/suppliers", icon: ShoppingCart, label: "Pembelian" },
   // 15 Sep 2026 -- real, previously-missing global invoice list.
   // Top-level, not nested under Akuntansi -- Made's own confirmed

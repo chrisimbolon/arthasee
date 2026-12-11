@@ -7,6 +7,13 @@
 // plus a real Margin % column — the honest business need this was
 // actually for: catching a part accidentally priced below cost, not
 // just a cosmetic table change.
+//
+// 11 Dec 2026 — Spare Parts & Jasa. Made looked for jasa on this page (to him
+// both are what the shop sells), so Daftar Jasa moved here from Pengaturan as
+// a second tab. InventoryPage (bottom of this file) is now the shell: title +
+// tabs, with the tab in the URL (?tab=jasa). PartsTab is the former page body,
+// unchanged apart from its header row. The Jasa tab is
+// components/service/ServiceItemsPanel.tsx.
 // =============================================================================
 import {
   Supplier,
@@ -16,14 +23,15 @@ import {
 import {
   FluidBrand, ItemType, Part,
   PartFieldChange,
-  partsApi, ReorderCadence, StockAdjustment,
+  partsApi, ReorderCadence, serviceItemsApi, StockAdjustment,
   stockAdjustmentsApi, StockMovement, StockSummary, VehicleBrand, ViscosityGrade
 } from "@/lib/api/service";
 import {
   AlertTriangle, ClipboardList, Clock, History, Loader2, Package, Pencil, Plus, X,
 } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import ServiceItemsPanel from "@/components/service/ServiceItemsPanel";
+import { useRouter, useSearchParams } from "next/navigation";
+import { FormEvent, Suspense, useEffect, useMemo, useState } from "react";
 
 function toNumber(value: string): number {
   const n = parseFloat(value);
@@ -32,7 +40,7 @@ function toNumber(value: string): number {
 
 function formatRupiah(value: string | number): string {
   const n = typeof value === "string" ? toNumber(value) : value;
-  return new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n);
+  return new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(n);
 }
 
 // ── Sprint 7, Task 7.1: taxonomy label maps — mirrors the backend's
@@ -610,7 +618,9 @@ function CategoryCell({ part }: { part: Part }) {
 
 // ── Page shell ─────────────────────────────────────────────────────
 
-export default function InventoryPage() {
+// 11 Dec 2026 — formerly the default export InventoryPage; now the "Spare
+// Parts & Fluids" tab. onCountChange feeds the tab badge.
+function PartsTab({ onCountChange }: { onCountChange?: (count: number) => void }) {
   const router = useRouter();
   const [parts, setParts] = useState<Part[]>([]);
   const [summary, setSummary] = useState<StockSummary | null>(null);
@@ -655,14 +665,17 @@ export default function InventoryPage() {
 
   const refreshSummary = () => partsApi.stockSummary().then(setSummary);
 
+  // The badge uses the same figure as the Total Part card, so they never disagree.
+  useEffect(() => {
+    if (summary) onCountChange?.(summary.total_parts);
+  }, [summary]); // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <div>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 24 }}>
-        <div>
-          <h1 className="display" style={{ fontSize: 30, marginBottom: 4, textTransform: "none" }}>Spare Parts & Fluids</h1>
-          <p style={{ color: "var(--steel)", fontSize: 14 }}>{visibleParts.length} part {lowStockOnly ? "dengan stok menipis" : "tercatat"}</p>
-        </div>
-        <div style={{ display: "flex", gap: 8 }}>
+      {/* 11 Dec 2026 — the page title moved up to InventoryPage, shared by both tabs. */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 18 }}>
+        <p style={{ color: "var(--steel)", fontSize: 14 }}>{visibleParts.length} part {lowStockOnly ? "dengan stok menipis" : "tercatat"}</p>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button
             className="btn-ghost"
             style={{ display: "flex", alignItems: "center", gap: 6 }}
@@ -802,5 +815,101 @@ export default function InventoryPage() {
         <FieldChangeHistoryModal part={fieldHistoryPart} onClose={() => setFieldHistoryPart(null)} />
       )}
     </div>
+  );
+}
+
+// ── Page shell: Spare Parts & Jasa (11 Dec 2026) ───────────────────
+// One menu item, two tabs. The tab lives in the URL (?tab=jasa) so a link, a
+// bookmark, Back/refresh and the old /dashboard/settings/service-items route
+// all open the right one. Anything but "jasa" means the parts tab.
+
+type InventoryTab = "parts" | "jasa";
+
+const INVENTORY_TABS: { key: InventoryTab; label: string; href: string }[] = [
+  { key: "parts", label: "Spare Parts & Fluids", href: "/dashboard/inventory" },
+  { key: "jasa", label: "Jasa", href: "/dashboard/inventory?tab=jasa" },
+];
+
+function InventoryContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const tab: InventoryTab = searchParams.get("tab") === "jasa" ? "jasa" : "parts";
+  const [counts, setCounts] = useState<Record<InventoryTab, number | null>>({ parts: null, jasa: null });
+
+  // Both badges from the start, whichever tab opens first; the open tab then
+  // keeps its own badge current through onCountChange. A failed count just
+  // leaves its badge off — it never blocks the page.
+  useEffect(() => {
+    partsApi.stockSummary()
+      .then((s) => setCounts((c) => ({ ...c, parts: s.total_parts })))
+      .catch(() => undefined);
+    serviceItemsApi.list()
+      .then((r) => setCounts((c) => ({ ...c, jasa: r.results.filter((i) => i.is_active).length })))
+      .catch(() => undefined);
+  }, []);
+
+  const selectTab = (next: InventoryTab) => {
+    if (next === tab) return;
+    const target = INVENTORY_TABS.find((t) => t.key === next);
+    if (target) router.replace(target.href, { scroll: false });
+  };
+
+  return (
+    <div>
+      <div style={{ marginBottom: 16 }}>
+        <h1 className="display" style={{ fontSize: 30, marginBottom: 4, textTransform: "none" }}>Spare Parts & Jasa</h1>
+        <p style={{ color: "var(--steel)", fontSize: 14 }}>Semua yang dijual bengkel: part dari gudang, jasa dari mekanik.</p>
+      </div>
+
+      <div role="tablist" aria-label="Spare Parts & Jasa"
+        style={{ display: "flex", gap: 4, borderBottom: "1px solid var(--line)", marginBottom: 20, flexWrap: "wrap" }}>
+        {INVENTORY_TABS.map((t) => {
+          const active = t.key === tab;
+          const count = counts[t.key];
+          return (
+            <button key={t.key} type="button" role="tab" id={`inventory-tab-${t.key}`}
+              aria-selected={active} aria-controls="inventory-tabpanel"
+              onClick={() => selectTab(t.key)}
+              style={{
+                background: "none", border: "none", cursor: "pointer",
+                borderBottom: active ? "3px solid var(--rust)" : "3px solid transparent",
+                marginBottom: -1, padding: "10px 16px",
+                fontSize: 15, fontWeight: active ? 700 : 500,
+                color: active ? "var(--rust-dark)" : "var(--steel)",
+                display: "inline-flex", alignItems: "center", gap: 8,
+              }}>
+              {t.label}
+              {count !== null && (
+                <span className="mono" style={{
+                  fontSize: 12, borderRadius: 99, padding: "1px 8px",
+                  background: active ? "var(--rust-light)" : "var(--paper-2)",
+                  color: active ? "var(--rust-dark)" : "var(--ink-soft)",
+                }}>{count}</span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      <div role="tabpanel" id="inventory-tabpanel" aria-labelledby={`inventory-tab-${tab}`}>
+        {tab === "jasa"
+          ? <ServiceItemsPanel onCountChange={(n) => setCounts((c) => ({ ...c, jasa: n }))} />
+          : <PartsTab onCountChange={(n) => setCounts((c) => ({ ...c, parts: n }))} />}
+      </div>
+    </div>
+  );
+}
+
+// useSearchParams() needs a Suspense boundary under the static export, or
+// the build fails — same requirement customer-detail/page.tsx documents.
+export default function InventoryPage() {
+  return (
+    <Suspense fallback={
+      <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--steel)" }}>
+        <Loader2 size={16} style={{ animation: "spin 1s linear infinite" }} /> Memuat…
+      </div>
+    }>
+      <InventoryContent />
+    </Suspense>
   );
 }
