@@ -94,13 +94,16 @@ echo "=== Verifying migrations actually applied ==="
 # SAME safety net, not a narrower one. This exact gap (checking only
 # service, missing inventory) went unnoticed through several runs on
 # 2026-07-23 before being caught here.
-MIGRATION_STATUS=$($COMPOSE run --rm arthasee_backend python manage.py showmigrations service inventory)
+# 11 Dec 2026 -- every app, matching deploy.yml again (it was widened
+# the same day): Phase 21 added migrations to workorders, estimates and
+# invoicing that the service + inventory check could not see.
+MIGRATION_STATUS=$($COMPOSE run --rm arthasee_backend python manage.py showmigrations)
 echo "$MIGRATION_STATUS"
 if echo "$MIGRATION_STATUS" | grep -q "\[ \]"; then
-  echo "❌ Unapplied migration(s) detected in apps.service or apps.inventory."
+  echo "❌ Unapplied migration(s) detected (see the [ ] rows above)."
   exit 1
 fi
-echo "✅ All service and inventory migrations applied"
+echo "✅ All migrations applied, every app"
 
 echo "=== Reloading Caddy ==="
 CADDY=$(docker ps -qf "name=caddy")
