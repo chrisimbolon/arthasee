@@ -1,12 +1,16 @@
 name: CI
+# 11 Dec 2026 -- no `push` trigger any more. On every push to main,
+# deploy.yml calls this workflow (workflow_call) and its deploy job
+# `needs:` it, so a red test run now stops the deploy instead of running
+# beside it. Pull requests still run it directly.
 on:
-  push:
-    branches: ["main"]
   pull_request:
     branches: ["main"]
+  workflow_call:
 jobs:
   backend-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:16
@@ -51,13 +55,38 @@ jobs:
       - name: Run migrations
         working-directory: backend
         run: python manage.py migrate --noinput
-      - name: Run tests
+      - name: Check for missing migrations
         working-directory: backend
-        # All three apps with real tests — apps.core has none of its
-        # own (it's just the abstract TenantScopedModel/
-        # TenantScopedAPIView base classes), so it's deliberately
-        # left out rather than included for a false sense of coverage.
-        run: python manage.py test apps.authentication apps.organizations apps.service --verbosity=2
+        # 11 Dec 2026 -- the convention since 19 Oct 2026 (Cheat Sheet
+        # s8): `makemigrations --check` must say "No changes detected".
+        # Enforced here now, not just remembered.
+        run: python manage.py makemigrations --check --dry-run
+
+      - name: Run the full test suite
+        working-directory: backend
+        shell: bash
+        # 11 Dec 2026 -- was `apps.authentication apps.organizations
+        # apps.service` only: about 150 of ~1,400 tests. The accounting
+        # engine, workorders, invoicing and payments never ran in CI.
+        # No app labels now: Django discovers every app's tests, so a
+        # new app is covered without editing this file.
+        #
+        # The floor catches the one failure discovery cannot report
+        # itself: tests silently not being found (a missing
+        # tests/__init__.py drops a whole app, and "Ran 0 tests ... OK"
+        # is green). Raise MIN_TESTS as the suite grows; lowering it
+        # should need a reason in the commit message.
+        env:
+          MIN_TESTS: "1300"
+        run: |
+          set -o pipefail
+          python manage.py test --noinput --verbosity=2 2>&1 | tee test-output.txt
+          RAN=$(grep -Eo '^Ran [0-9]+ tests?' test-output.txt | grep -Eo '[0-9]+' | tail -1)
+          echo "Tests run: ${RAN:-0} (floor: ${MIN_TESTS})"
+          if [ "${RAN:-0}" -lt "${MIN_TESTS}" ]; then
+            echo "::error::Only ${RAN:-0} tests ran, expected at least ${MIN_TESTS}. Test discovery is probably broken."
+            exit 1
+          fi
 
   frontend-build:
     runs-on: ubuntu-latest

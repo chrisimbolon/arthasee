@@ -21,8 +21,24 @@ on:
       - main
   workflow_dispatch:
 
+# 11 Dec 2026 -- one production deploy at a time. A newer push waits for
+# the running deploy to finish instead of building and force-recreating
+# on the droplet at the same moment. If several pushes queue up, GitHub
+# keeps only the newest waiting run -- safe, because change detection
+# (step 3) diffs against the last SUCCESSFUL deploy, not just this push.
+concurrency:
+  group: arthasee-production-deploy
+  cancel-in-progress: false
+
 jobs:
+  # 11 Dec 2026 -- the full test suite + frontend build (ci.yml) must
+  # pass before anything reaches the droplet. Before this, ci.yml ran
+  # beside this workflow and a red run stopped nothing.
+  ci:
+    uses: ./.github/workflows/ci.yml
+
   deploy:
+    needs: ci
     runs-on: ubuntu-latest
 
     steps:
@@ -35,6 +51,16 @@ jobs:
                             # and step 2 now diffs against the real pre-push SHA
                             # (github.event.before), which fetch-depth: 2 could
                             # leave missing on the runner entirely.
+
+      # ── 2b. Set up SSH (always) ───────────────────────────────
+      # 11 Dec 2026 -- moved here from step 5: change detection below
+      # reads the droplet's last-deployed marker over SSH.
+      - name: Set up SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.SSH_PRIVATE_KEY }}" | tr -d '\r' > ~/.ssh/id_rsa
+          chmod 600 ~/.ssh/id_rsa
+          ssh-keyscan -H ${{ secrets.SSH_HOST }} >> ~/.ssh/known_hosts
 
       # ── 3. Detect what changed ───────────────────────────────
       - name: Detect changed paths
@@ -61,7 +87,22 @@ jobs:
           # never reach the droplet. github.event.before is the real
           # pre-push SHA GitHub itself provides, so this now diffs
           # the entire push, not just its last commit.
-          BASE_SHA="${{ github.event.before }}"
+          # 11 Dec 2026 -- compare against what is actually LIVE: the
+          # commit of the last deploy that passed its health check
+          # (written by the last step of this workflow). Covers a
+          # superseded queued run and a failed deploy, which a plain
+          # github.event.before diff would silently skip. No marker yet
+          # (first run after this change) -> github.event.before, as before.
+          LAST_DEPLOYED=$(ssh -o ConnectTimeout=15 ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }} \
+            "cat /home/apps/arthasee/.last_deployed_sha 2>/dev/null" 2>/dev/null || true)
+          LAST_DEPLOYED=$(echo "$LAST_DEPLOYED" | tr -d '[:space:]')
+          if echo "$LAST_DEPLOYED" | grep -qE '^[0-9a-f]{40}$'; then
+            BASE_SHA="$LAST_DEPLOYED"
+            echo "Base: last successful deploy $BASE_SHA (droplet marker)"
+          else
+            BASE_SHA="${{ github.event.before }}"
+            echo "Base: no deploy marker on the droplet yet -- using github.event.before ($BASE_SHA)"
+          fi
 
           # Defensive fallback: on an unusual event where `before` is
           # all-zeros (e.g. a brand-new branch's first push) or
@@ -93,7 +134,7 @@ jobs:
           fi
 
           CHANGED=$(git diff --name-only "$BASE_SHA" HEAD)
-          echo "=== Changed files (entire push, $BASE_SHA..HEAD) ==="
+          echo "=== Changed files since $BASE_SHA (..HEAD) ==="
           echo "$CHANGED"
           echo "====================="
 
@@ -171,13 +212,8 @@ jobs:
             "NEXT_PUBLIC_API_URL=https://arthasee.com" \
             > .env
 
-      # ── 5. Set up SSH (always) ────────────────────────────────
-      - name: Set up SSH
-        run: |
-          mkdir -p ~/.ssh
-          echo "${{ secrets.SSH_PRIVATE_KEY }}" | tr -d '\r' > ~/.ssh/id_rsa
-          chmod 600 ~/.ssh/id_rsa
-          ssh-keyscan -H ${{ secrets.SSH_HOST }} >> ~/.ssh/known_hosts
+      # ── 5. (SSH is set up in step 2b now, before change detection,
+      #       which reads the droplet's deploy marker -- 11 Dec 2026.)
 
       # ── 6. Pull latest code on the droplet (always) ───────────
       # Deliberately its own unconditional step, not buried inside
@@ -267,14 +303,17 @@ jobs:
             # A future unapplied migration there deserves the exact
             # same loud, in-log failure as one in service — not a
             # narrower net just because this app is newer.
+            # 11 Dec 2026 -- every app, not just service + inventory:
+            # Phase 21 added migrations to workorders, estimates and
+            # invoicing that this check could not see.
             MIGRATION_STATUS=$($COMPOSE run --rm arthasee_backend \
-              python manage.py showmigrations service inventory)
+              python manage.py showmigrations)
             echo "$MIGRATION_STATUS"
             if echo "$MIGRATION_STATUS" | grep -q "\[ \]"; then
-              echo "❌ Unapplied migration(s) detected in apps.service or apps.inventory — deploy is not actually complete."
+              echo "❌ Unapplied migration(s) detected (see the [ ] rows above) — deploy is not actually complete."
               exit 1
             fi
-            echo "✅ All service and inventory migrations applied"
+            echo "✅ All migrations applied, every app"
 
             echo "=== Collecting static files ==="
             $COMPOSE run --rm arthasee_backend \
@@ -380,5 +419,8 @@ jobs:
             echo "=== Deploy complete! ==="
             cd /home/apps/arthasee
             echo "$(date) | $(git rev-parse --short HEAD) | OK" >> deploy.log
+            # 11 Dec 2026 -- only reached once the health check passed:
+            # the next deploy diffs against this commit (step 3).
+            echo "${{ github.sha }}" > .last_deployed_sha
             docker ps | grep arthasee
           ENDSSH

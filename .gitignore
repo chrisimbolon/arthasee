@@ -73,3 +73,7 @@ yarn-error.log*
 .idea/
 *.swp
 *.swo
+
+# ── Deploy state (droplet only) ──────────────────────────────────────
+# Written by deploy.yml after a successful deploy; never committed.
+.last_deployed_sha
