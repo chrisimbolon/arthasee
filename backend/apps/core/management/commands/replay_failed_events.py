@@ -27,6 +27,7 @@ before committing to fixing it.
 from django.core.management.base import BaseCommand
 
 from apps.core.events.dispatcher import default_dispatcher
+from apps.core.events.registry import reconstruct_event
 from apps.core.models import Outbox
 
 
@@ -60,6 +61,14 @@ class Command(BaseCommand):
             self.stdout.write(
                 f"  {row.id} | {row.event_type} | {row.created_at} | {row.last_error}"
             )
+            # 11 Dec 2026 -- surface a row that cannot be rebuilt BEFORE
+            # anyone confirms, not halfway through a real replay.
+            try:
+                reconstruct_event(row)
+            except Exception as exc:
+                self.stdout.write(self.style.ERROR(
+                    f"      NOT REPLAYABLE as things stand: {exc}"
+                ))
 
         if not options["confirm"]:
             self.stdout.write(self.style.WARNING(
@@ -71,7 +80,20 @@ class Command(BaseCommand):
         succeeded = 0
         still_failed = 0
         for row in rows:
-            default_dispatcher.dispatch_now(row.id)
+            try:
+                default_dispatcher.dispatch_now(row.id)
+            except Exception as exc:
+                # 11 Dec 2026 -- dispatch_now() only raises when the event
+                # cannot be rebuilt (handler errors are caught inside and
+                # recorded on the row). Before this, one such row crashed
+                # the whole command and every row after it was never
+                # retried. Record why, keep it FAILED, move on.
+                row.mark_failed(f"Replay could not rebuild the event: {exc}")
+                still_failed += 1
+                self.stdout.write(self.style.ERROR(
+                    f"Could not replay — {row.id} ({row.event_type}): {exc}"
+                ))
+                continue
             row.refresh_from_db()
             if row.status == Outbox.Status.PROCESSED:
                 succeeded += 1

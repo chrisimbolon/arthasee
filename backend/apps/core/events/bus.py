@@ -44,6 +44,16 @@ class EventBus:
     def subscribers_for(self, event_type: str) -> list[EventHandler]:
         return list(self._subscribers.get(event_type, []))
 
+    def subscribed_event_types(self) -> list[str]:
+        """
+        11 Dec 2026 -- read-only: every event_type with at least one
+        subscribed handler, sorted. Lets a structural test ask the bus
+        what is really wired (EveryHandledEventIsReplayableTests)
+        instead of keeping a second, hand-maintained list.
+        """
+        with self._lock:
+            return sorted(t for t, handlers in self._subscribers.items() if handlers)
+
     def publish(self, event: DomainEvent):
         """
         Two things happen here, in order, and only the first one is

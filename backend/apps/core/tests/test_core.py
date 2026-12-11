@@ -433,3 +433,230 @@ class HandlerRegistrationCompletenessTests(TestCase):
             f"list them -- they would be marked PROCESSED and post NOTHING, silently. "
             f"Add each one to that tuple: {missing}",
         )
+
+
+def _production_subscriptions():
+    """
+    11 Dec 2026 -- {event_type: [handler class names]} for every handler
+    subscribed on default_bus by real app code. Handlers defined inside a
+    tests package (RecordingHandler, FailingHandler above, which subscribe
+    to default_bus and never unsubscribe) are left out, so the result does
+    not depend on which tests happened to run first.
+    """
+    wired = {}
+    for event_type in default_bus.subscribed_event_types():
+        names = sorted({
+            type(h).__name__ for h in default_bus.subscribers_for(event_type)
+            if ".tests" not in type(h).__module__
+        })
+        if names:
+            wired[event_type] = names
+    return wired
+
+
+class EveryHandledEventIsReplayableTests(TestCase):
+    """
+    11 Dec 2026 -- place #4 of Cheat Sheet section 4, for EVERY handler.
+
+    EventRegistryCompletenessTests (above) only walks posting_engine.py,
+    so it never saw CancellationEventHandler's InvoiceCancelled /
+    InvoiceRefunded -- both handled live since Task 2.3, neither ever
+    replayable. This test asks default_bus itself what production code
+    subscribed, so any future handler is covered automatically.
+    """
+
+    def test_every_subscribed_event_type_is_registered_for_replay(self):
+        from apps.accounting.handlers import (AccountingEventHandler,
+                                              CancellationEventHandler)
+
+        wired = _production_subscriptions()
+
+        # Sanity check on discovery itself: it must at least see the two
+        # handlers apps.accounting wires at startup. If this fails, the
+        # discovery broke -- a green result below would mean nothing.
+        expected_minimum = set(AccountingEventHandler.handles) | set(CancellationEventHandler.handles)
+        self.assertTrue(
+            expected_minimum <= set(wired),
+            f"Discovery missed subscribed event types: {sorted(expected_minimum - set(wired))}",
+        )
+
+        problems = []
+        for event_type, handler_names in wired.items():
+            try:
+                event_cls = event_class_for(event_type)
+            except ValueError:
+                problems.append(f"{event_type} (handled by {', '.join(handler_names)}) is not registered")
+                continue
+            declared = next(f for f in dataclasses.fields(event_cls) if f.name == "event_type").default
+            if declared != event_type:
+                problems.append(f"{event_type} maps to {event_cls.__name__}, whose event_type is {declared!r}")
+
+        self.assertEqual(
+            problems, [],
+            "A production handler subscribes to these event types, but a FAILED "
+            "Outbox row for them could not be replayed. Add each one to "
+            f"apps.core.events.registry.event_class_for(): {problems}",
+        )
+
+
+def _sample_value(hint, *, optional_as_none=False):
+    """
+    One realistic value per field type, for OutboxRoundTripTests. Returns
+    (value, ok). ok=False means the type is new to this test: add a sample
+    here AND make sure registry._coerce() round-trips it.
+    """
+    import types as _types
+    import typing
+    from datetime import date, datetime
+    from decimal import Decimal
+
+    from django.utils import timezone
+
+    if typing.get_origin(hint) in (typing.Union, _types.UnionType):
+        args = [a for a in typing.get_args(hint) if a is not type(None)]
+        if len(args) != 1:
+            return None, False
+        if optional_as_none:
+            return None, True
+        hint = args[0]
+
+    samples = {
+        uuid.UUID: lambda: uuid.uuid4(),
+        Decimal: lambda: Decimal("1234.50"),
+        date: lambda: date(2026, 3, 15),
+        datetime: lambda: timezone.now(),
+        int: lambda: 7,
+        str: lambda: "sample",
+        bool: lambda: True,
+    }
+    if hint not in samples:
+        return None, False
+    return samples[hint](), True
+
+
+class OutboxRoundTripTests(TestCase):
+    """
+    11 Dec 2026 -- every event a production handler subscribes to must
+    come back from the Outbox exactly as it went in: same values AND same
+    Python types. A replayed event holding "1234.50" where the live one
+    held Decimal("1234.50") is the 08-09 incident (registry.py docstring);
+    one holding a str where it held a UUID was InvoiceCancelled until this
+    date. Runs twice per event: Optional fields filled, and Optional
+    fields left None.
+    """
+
+    def setUp(self):
+        self.org = Organization.objects.create(name="Round Trip Motor", invoice_code="RT")
+
+    def _check(self, *, optional_as_none):
+        from typing import get_type_hints
+
+        from apps.core.events.registry import reconstruct_event
+
+        envelope = {"organization_id", "event_id", "occurred_at", "event_type"}
+        problems = []
+        for event_type in _production_subscriptions():
+            try:
+                event_cls = event_class_for(event_type)
+            except ValueError:
+                continue  # EveryHandledEventIsReplayableTests reports this
+            hints = get_type_hints(event_cls)
+            kwargs = {}
+            for f in dataclasses.fields(event_cls):
+                if not f.init or f.name in envelope:
+                    continue
+                value, ok = _sample_value(hints[f.name], optional_as_none=optional_as_none)
+                if not ok:
+                    problems.append(f"{event_type}.{f.name}: no sample for type {hints[f.name]!r}")
+                    continue
+                kwargs[f.name] = value
+            if any(p.startswith(f"{event_type}.") for p in problems):
+                continue
+
+            original = event_cls(organization_id=self.org.id, **kwargs)
+            stored = default_bus.publish(original)  # on_commit never fires in TestCase
+            rebuilt = reconstruct_event(Outbox.objects.get(pk=stored.pk))
+
+            for f in dataclasses.fields(event_cls):
+                before, after = getattr(original, f.name), getattr(rebuilt, f.name)
+                if before != after or type(before) is not type(after):
+                    problems.append(
+                        f"{event_type}.{f.name}: {before!r} ({type(before).__name__}) came back as "
+                        f"{after!r} ({type(after).__name__})"
+                    )
+
+        self.assertEqual(
+            problems, [],
+            "These event fields do not survive publish -> Outbox -> reconstruct_event() "
+            f"unchanged; a replay would hand the handler different data: {problems}",
+        )
+
+    def test_every_handled_event_round_trips_with_optional_fields_filled(self):
+        self._check(optional_as_none=False)
+
+    def test_every_handled_event_round_trips_with_optional_fields_none(self):
+        self._check(optional_as_none=True)
+
+
+class ReplayFailedEventsCommandTests(TestCase):
+    """
+    11 Dec 2026 -- replay_failed_events used to crash on the first row it
+    could not rebuild, so every FAILED row after it was never retried.
+    """
+
+    def setUp(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        self.org = Organization.objects.create(name="Replay Motor", invoice_code="RP")
+
+        # Unrebuildable row, deliberately the OLDEST, so it is replayed first.
+        self.bad = Outbox.objects.create(
+            organization=self.org, event_id=uuid.uuid4(), event_type="Test.NeverRegistered",
+            payload={}, occurred_at=timezone.now(), status=Outbox.Status.FAILED,
+            last_error="original failure",
+        )
+        Outbox.objects.filter(pk=self.bad.pk).update(
+            created_at=timezone.now() - timedelta(minutes=5),
+        )
+
+        # A good row: an InvoiceCancelled with nothing to reverse
+        # (issued_event_id=None), so the real handler succeeds as a no-op.
+        from apps.invoicing.events import InvoiceCancelled
+        self.good = default_bus.publish(InvoiceCancelled(
+            organization_id=self.org.id, invoice_id=uuid.uuid4(), issued_event_id=None,
+        ))
+        self.good.mark_failed("simulated earlier failure")
+
+    def test_an_unrebuildable_row_does_not_stop_the_rest_of_the_batch(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        out = StringIO()
+        call_command("replay_failed_events", "--confirm", stdout=out)
+
+        self.good.refresh_from_db()
+        self.bad.refresh_from_db()
+        self.assertEqual(self.good.status, Outbox.Status.PROCESSED)
+        self.assertEqual(self.bad.status, Outbox.Status.FAILED)
+        self.assertEqual(self.bad.attempts, 1)
+        self.assertIn("Replay could not rebuild the event", self.bad.last_error)
+        self.assertIn("Could not replay", out.getvalue())
+        self.assertIn("Processed: 1, Still failed: 1", out.getvalue())
+
+    def test_dry_run_flags_the_unrebuildable_row_and_changes_nothing(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        out = StringIO()
+        call_command("replay_failed_events", stdout=out)
+
+        self.assertIn("NOT REPLAYABLE", out.getvalue())
+        self.good.refresh_from_db()
+        self.bad.refresh_from_db()
+        self.assertEqual(self.good.status, Outbox.Status.FAILED)
+        self.assertEqual(self.bad.status, Outbox.Status.FAILED)
+        self.assertEqual(self.bad.last_error, "original failure")

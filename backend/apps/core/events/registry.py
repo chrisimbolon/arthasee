@@ -70,13 +70,29 @@ OperatingExpenseRecorded were on 28 Aug. Added proactively, before
 this event has ever failed once, precisely because this registry's
 whole job (per the 08-09/08-22 history above) is to never again be
 the reason a real event type can't be replayed.
+
+--- 11 Dec 2026: InvoiceCancelled / InvoiceRefunded added ---
+Both are handled live by CancellationEventHandler, never by
+posting_engine.py -- so the two completeness tests, which only walked
+posting_engine.py's imports, could not see that they were missing here.
+A FAILED row for either could not be replayed, and the ValueError
+aborted replay_failed_events for every row after it. The guard is now
+EveryHandledEventIsReplayableTests (apps/core/tests/test_core.py): it
+asks default_bus what every production handler subscribes to, so a
+future handler is covered without anyone editing the test.
+
+Same day: _coerce() learned `X | None` (Optional). Both cancellation
+events carry `uuid.UUID | None` fields, and the exact-type check below
+returned those as plain strings on replay. OutboxRoundTripTests now
+checks every registered event's types, not just its values.
 """
 from __future__ import annotations
 
+import types
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any, get_type_hints
+from typing import Any, Union, get_args, get_origin, get_type_hints
 
 from apps.core.events.interfaces import DomainEvent
 
@@ -93,16 +109,20 @@ def event_class_for(event_type: str) -> type[DomainEvent]:
     (e.g. the fixed COA blueprint) rather than scanning every domain
     app's events.py for DomainEvent subclasses at runtime.
 
-    Covers every event type apps.accounting.posting_engine.py itself
-    handles — sourced directly from that file's own real, applied
-    module-level imports, not guessed. Raises a clear, actionable
+    Covers every event type a production EventHandler subscribes to on
+    default_bus: posting_engine.py's events (AccountingEventHandler) and,
+    since 11 Dec 2026, CancellationEventHandler's InvoiceCancelled /
+    InvoiceRefunded. EveryHandledEventIsReplayableTests fails the suite
+    if a subscribed event type is ever missing from the map below.
+    Raises a clear, actionable
     error for anything not yet registered, rather than silently
     mis-mapping — extending this for a genuinely new event type is a
     one-line addition once that event class's real file is confirmed
     the same way every entry below was.
     """
     from apps.inventory.events import PartConsumed, StockOpnameCompleted
-    from apps.invoicing.events import InvoiceIssued, InvoicePartAdjusted
+    from apps.invoicing.events import (InvoiceCancelled, InvoiceIssued,
+                                       InvoicePartAdjusted, InvoiceRefunded)
     from apps.payments.events import (InternalCashMutationRecorded,
                                       OperatingExpenseRecorded,
                                       PaymentReceived, SupplierPaymentMade,
@@ -149,6 +169,11 @@ def event_class_for(event_type: str) -> type[DomainEvent]:
         "MaterialLineReversed": MaterialLineReversed,
         # 22 Oct 2026 (Phase 21, Task C2) -- place #4 of 4.
         "InvoicePartAdjusted": InvoicePartAdjusted,
+        # 11 Dec 2026 -- CancellationEventHandler's two events. Handled
+        # live since Task 2.3, never replayable until now (see module
+        # docstring). Guarded by EveryHandledEventIsReplayableTests.
+        "InvoiceCancelled": InvoiceCancelled,
+        "InvoiceRefunded": InvoiceRefunded,
     }
     try:
         return registry[event_type]
@@ -161,9 +186,26 @@ def event_class_for(event_type: str) -> type[DomainEvent]:
         ) from exc
 
 
+def _unwrap_optional(hint: Any) -> Any:
+    """
+    11 Dec 2026 -- `uuid.UUID | None` (types.UnionType) and
+    Optional[uuid.UUID] (typing.Union) both reduce to uuid.UUID, so the
+    exact-type checks in _coerce() below apply to them too. A JSON null
+    comes back as None, not a str, so it never reaches the coercion. A
+    union of two real types (X | Y) is left alone -- there is no single
+    right answer for it, and no event uses one.
+    """
+    if get_origin(hint) in (Union, types.UnionType):
+        args = [a for a in get_args(hint) if a is not type(None)]
+        if len(args) == 1:
+            return args[0]
+    return hint
+
+
 def _coerce(hint: Any, value: Any) -> Any:
     if not isinstance(value, str):
         return value
+    hint = _unwrap_optional(hint)
     if hint is Decimal:
         return Decimal(value)
     if hint is uuid.UUID:
