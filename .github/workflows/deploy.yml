@@ -39,7 +39,9 @@ jobs:
 
   deploy:
     needs: ci
-    runs-on: ubuntu-latest
+    # 11 Dec 2026 -- pinned like ci.yml's jobs: the OS under a
+    # production deploy changes only when a commit says so.
+    runs-on: ubuntu-24.04
 
     steps:
 

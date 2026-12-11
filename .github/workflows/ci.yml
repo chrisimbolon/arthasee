@@ -9,7 +9,11 @@ on:
   workflow_call:
 jobs:
   backend-test:
-    runs-on: ubuntu-latest
+    # 11 Dec 2026 -- pinned, not ubuntu-latest: GitHub moved "latest"
+    # to 26.04, which has no Python 3.12.7 build (run #638). Change the
+    # OS and the Python version together, on purpose -- see
+    # patch_ci_pin_runner.py's notes.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     services:
       postgres:
@@ -89,7 +93,8 @@ jobs:
           fi
 
   frontend-build:
-    runs-on: ubuntu-latest
+    # 11 Dec 2026 -- pinned with backend-test, same reason.
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: frontend
