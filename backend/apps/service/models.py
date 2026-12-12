@@ -236,7 +236,20 @@ class Vehicle(TenantScopedModel):
     plate_number      = models.CharField(max_length=20, verbose_name="Nomor Plat")
     manufacture_year  = models.PositiveIntegerField(verbose_name="Tahun Pembuatan")
     vehicle_type      = models.CharField(max_length=100, verbose_name="Jenis Kendaraan")
+    # 12 Dec 2026 — `model` is now the DISPLAY name ("Toyota Avanza"):
+    # save() builds it from brand + model_name whenever brand is set, so
+    # every page, PDF and snapshot that shows vehicle.model keeps working.
+    # A vehicle saved before brand/model_name existed (brand = "") keeps
+    # the text it was typed with until someone picks Merek/Model for it.
     model              = models.CharField(max_length=100, verbose_name="Type/Model")
+    # 12 Dec 2026 — Merek + Model from apps/inventory/vehicle_catalog.py
+    # (the same list as part fitment), plus a shop's own models. No
+    # `choices=`: the catalog grows without migrations; the staff
+    # serializer checks both against the list. Blank on a vehicle that
+    # predates them, and on vehicles created by the customer portal or a
+    # contract import, which still send free text.
+    brand      = models.CharField(max_length=30, blank=True, default="", verbose_name="Merek")
+    model_name = models.CharField(max_length=60, blank=True, default="", verbose_name="Model")
     current_odometer_km = models.PositiveIntegerField(default=0, verbose_name="KM Saat Ini")
 
     # ── STNK-sourced fields ────────────────────────────────────────
@@ -276,6 +289,13 @@ class Vehicle(TenantScopedModel):
 
     def _resolve_organization(self):
         return self.customer.organization
+
+    def save(self, *args, **kwargs):
+        # 12 Dec 2026 — keep the display name in step with Merek + Model.
+        if self.brand:
+            from apps.inventory.vehicle_catalog import brand_label
+            self.model = f"{brand_label(self.brand)} {self.model_name}".strip()[:100]
+        super().save(*args, **kwargs)
 
     @property
     def is_due_for_service(self):
@@ -342,6 +362,10 @@ class Vehicle(TenantScopedModel):
         "plate_number":         "Nomor Plat",
         "vehicle_type":         "Jenis Kendaraan",
         "model":                "Type/Model",
+        # 12 Dec 2026 — Merek/Model from the vehicle list; `model` itself
+        # is rebuilt from them by save(), so it is never sent separately.
+        "brand":                "Merek",
+        "model_name":           "Model",
         "manufacture_year":     "Tahun Pembuatan",
         "body_style":           "Jenis Bodi",
         "color":                "Warna",
@@ -384,8 +408,8 @@ class Vehicle(TenantScopedModel):
                 changes.append(VehicleFieldChange(
                     organization=self.organization, vehicle=self,
                     field_name=field_name, field_label=self.FIELD_LABELS[field_name],
-                    old_value=str(old_value) if old_value not in (None, "") else "",
-                    new_value=str(new_value) if new_value not in (None, "") else "",
+                    old_value=self._history_value(field_name, old_value),
+                    new_value=self._history_value(field_name, new_value),
                     changed_by=changed_by,
                 ))
                 setattr(self, field_name, new_value)
@@ -394,6 +418,16 @@ class Vehicle(TenantScopedModel):
             self.save()
             VehicleFieldChange.objects.bulk_create(changes)
         return self
+
+    @staticmethod
+    def _history_value(field_name, value):
+        """Plain text for Riwayat Perubahan; a brand as its label ("Toyota")."""
+        if value in (None, ""):
+            return ""
+        if field_name == "brand":
+            from apps.inventory.vehicle_catalog import brand_label
+            return brand_label(value)
+        return str(value)
 
 
 class VehicleFieldChange(TenantScopedModel):
