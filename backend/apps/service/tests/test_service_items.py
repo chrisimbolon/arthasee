@@ -200,7 +200,8 @@ class VehicleBodyStyleTests(ServiceItemBase):
     def _create(self, body_style):
         return self.client.post("/api/vehicles/", {
             "customer": str(self.customer.id), "plate_number": "BP 7 JS", "manufacture_year": 2021,
-            "vehicle_type": "Mobil", "model": "Avanza", "body_style": body_style,
+            # 12 Dec 2026 — Merek/Model from the vehicle list (no free text).
+            "brand": "TOYOTA", "model_name": "Avanza", "body_style": body_style,
         }, format="json")
 
     def test_spelling_is_normalised_on_save(self):

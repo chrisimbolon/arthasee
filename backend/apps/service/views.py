@@ -2,7 +2,8 @@
 # === backend/apps/service/views.py ===
 # =============================================================================
 from apps.core.views import TenantScopedAPIView
-from django.db.models import ProtectedError
+from django.db import transaction
+from django.db.models import Prefetch, ProtectedError
 from rest_framework import status
 from rest_framework.response import Response
 
@@ -13,6 +14,7 @@ from .models import (VEHICLE_CLASSES, Customer, CustomerFieldChange,
                      normalise_vehicle_class)
 from .serializers import (CustomerFieldChangeSerializer, CustomerSerializer,
                           ServiceItemChangeSerializer, ServiceItemSerializer,
+                          DirectoryCustomerSerializer,
                           ServiceRecordSerializer,
                           VehicleFieldChangeSerializer, VehicleListSerializer,
                           VehicleSerializer)
@@ -61,6 +63,89 @@ class CustomerListView(TenantScopedAPIView):
     def _resolve_org(self, request):
         membership = request.user.memberships.filter(is_active=True).first()
         return membership.organization if membership else None
+
+
+class CustomerDirectoryView(TenantScopedAPIView):
+    """
+    GET /api/customers/directory/ — 12 Dec 2026, Pelanggan & Kendaraan.
+    Every customer with every car they own, in one response: customers by
+    name, their cars by plate. A customer with no car is included (Rina
+    Wijaya in the design). Search and the filter chips (Harus Servis,
+    STNK Segera Habis, Institusi/Tender) run in the browser over this one
+    list, the same "small per-shop list" call VehicleListView makes; the
+    two flags come from Vehicle's own properties, so they match the old
+    pages and the vehicle detail exactly.
+    """
+    model = Customer
+
+    def get(self, request):
+        customers = self.get_queryset().order_by("name").prefetch_related(
+            Prefetch("vehicles", queryset=Vehicle.objects.order_by("plate_number"))
+        )
+        return Response({
+            "success": True,
+            "customers": DirectoryCustomerSerializer(customers, many=True).data,
+        })
+
+
+class CustomerWithVehicleView(TenantScopedAPIView):
+    """
+    POST /api/customers/with-vehicle/ — 12 Dec 2026, Tambah Pelanggan.
+    {"customer": {...}, "vehicle": {...} or null}. The customer and their
+    first car are created together or not at all: if the car is refused
+    (a plate already registered, a model not on the list), the customer is
+    rolled back too, so a retry never makes a duplicate customer.
+    400 → {"errors": {"customer": {...}}} or {"errors": {"vehicle": {...}}}.
+    """
+    model = Customer
+
+    def post(self, request):
+        org = self.get_organization()
+        if org is None:
+            return Response(
+                {"success": False, "message": "Anda belum tergabung dalam bengkel manapun."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        body = request.data if isinstance(request.data, dict) else {}
+        customer_data = body.get("customer")
+        vehicle_data = body.get("vehicle")
+        if not isinstance(customer_data, dict):
+            return Response(
+                {"success": False, "errors": {"customer": {"non_field_errors": ["Data pelanggan wajib diisi."]}}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if vehicle_data is not None and not isinstance(vehicle_data, dict):
+            return Response(
+                {"success": False, "errors": {"vehicle": {"non_field_errors": ["Data kendaraan tidak dikenali."]}}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        customer_serializer = CustomerSerializer(data=customer_data)
+        if not customer_serializer.is_valid():
+            return Response({"success": False, "errors": {"customer": customer_serializer.errors}},
+                            status=status.HTTP_400_BAD_REQUEST)
+
+        with transaction.atomic():
+            customer = customer_serializer.save(organization=org)
+            vehicle = None
+            if vehicle_data is not None:
+                vehicle_serializer = VehicleSerializer(
+                    data={**vehicle_data, "customer": str(customer.id)}, context={"request": request},
+                )
+                if not vehicle_serializer.is_valid():
+                    transaction.set_rollback(True)
+                    return Response({"success": False, "errors": {"vehicle": vehicle_serializer.errors}},
+                                    status=status.HTTP_400_BAD_REQUEST)
+                vehicle = vehicle_serializer.save()
+
+        return Response(
+            {
+                "success": True,
+                "customer": CustomerSerializer(customer).data,
+                "vehicle": VehicleSerializer(vehicle).data if vehicle else None,
+            },
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class CustomerDetailView(TenantScopedAPIView):

@@ -3,13 +3,18 @@
 # =============================================================================
 from django.urls import path
 
-from .views import (CustomerDetailView, CustomerHistoryView, CustomerListView,
+from .views import (CustomerDetailView, CustomerDirectoryView,
+                    CustomerHistoryView, CustomerListView,
+                    CustomerWithVehicleView,
                     ServiceItemDetailView, ServiceItemHistoryView,
                     ServiceItemListView, ServiceRecordListView,
                     VehicleDetailView, VehicleHistoryView, VehicleListView)
 
 urlpatterns = [
     path("customers/",            CustomerListView.as_view(),   name="customer-list"),
+    # 12 Dec 2026 — Pelanggan & Kendaraan (one page).
+    path("customers/directory/",  CustomerDirectoryView.as_view(),   name="customer-directory"),
+    path("customers/with-vehicle/", CustomerWithVehicleView.as_view(), name="customer-with-vehicle"),
     path("customers/<uuid:pk>/",  CustomerDetailView.as_view(), name="customer-detail"),
 
     path("customers/<uuid:pk>/history/", CustomerHistoryView.as_view(), name="customer-history"),

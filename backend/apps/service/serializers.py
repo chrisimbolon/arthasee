@@ -3,6 +3,8 @@
 # =============================================================================
 from decimal import Decimal
 
+from apps.inventory.fitment import resolve_vehicle_model
+from apps.inventory.vehicle_catalog import BRANDS, brand_label
 from rest_framework import serializers
 
 from .models import (VEHICLE_CLASSES, Customer, CustomerFieldChange,
@@ -21,7 +23,10 @@ class CustomerSerializer(serializers.ModelSerializer):
 
     class Meta:
         model  = Customer
-        fields = ["id", "name", "phone", "stnk_name", "customer_type", "vehicle_count", "created_at", "updated_at"]
+        # email added 12 Dec 2026 (Tambah Pelanggan asks for it; service
+        # reminders and the customer portal already use it, and
+        # Customer.apply_edit() already tracks it).
+        fields = ["id", "name", "phone", "email", "stnk_name", "customer_type", "vehicle_count", "created_at", "updated_at"]
         # customer_type deliberately editable, not read-only — unlike
         # vehicle_count (a derived count) or created_at, this is a
         # real classification the person creating the Customer should
@@ -204,7 +209,23 @@ class ServiceRecordSerializer(serializers.ModelSerializer):
 
 
 class VehicleSerializer(serializers.ModelSerializer):
+    """
+    12 Dec 2026 — Merek + Model come from the vehicle list (the same one
+    part fitment uses: apps/inventory/vehicle_catalog.py plus the shop's
+    own models). `model` is read-only now: the display name, built by
+    Vehicle.save() from brand + model_name.
+
+      * create: brand and model_name are required — no free text;
+      * edit: sending either one checks both (the other taken from the
+        vehicle); an edit that sends neither (KM, colour...) leaves an
+        old free-text vehicle exactly as it is.
+
+    vehicle_type defaults to "Mobil" when not sent: the form no longer
+    asks, since the vehicle list is cars.
+    """
     customer_name              = serializers.CharField(source="customer.name", read_only=True)
+    brand_label                = serializers.SerializerMethodField()
+    vehicle_type               = serializers.CharField(max_length=100, required=False, default="Mobil")
     is_due_for_service          = serializers.BooleanField(read_only=True)
     is_registration_expiring_soon = serializers.BooleanField(read_only=True)
     service_records             = ServiceRecordSerializer(many=True, read_only=True)
@@ -214,16 +235,65 @@ class VehicleSerializer(serializers.ModelSerializer):
         fields = [
             "id", "customer", "customer_name",
             "plate_number", "manufacture_year", "vehicle_type", "body_style", "model",
+            "brand", "brand_label", "model_name",
             "chassis_number", "engine_number", "bpkb_number", "color", "registration_expiry",
             "current_odometer_km", "last_service_date", "last_service_odometer_km",
             "is_due_for_service", "is_registration_expiring_soon", "service_records",
             "created_at", "updated_at",
         ]
         read_only_fields = [
-            "id", "customer_name", "last_service_date", "last_service_odometer_km",
+            "id", "customer_name", "model", "brand_label", "last_service_date", "last_service_odometer_km",
             "is_due_for_service", "is_registration_expiring_soon", "service_records",
             "created_at", "updated_at",
         ]
+
+    def get_brand_label(self, vehicle):
+        return brand_label(vehicle.brand) if vehicle.brand else ""
+
+    def validate_plate_number(self, value):
+        # 12 Dec 2026 — one spelling per plate: "bp  2344as " stays as typed
+        # apart from case and spaces -> "BP 2344AS".
+        return " ".join(str(value or "").split()).upper()
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        creating = self.instance is None
+        organization = attrs["customer"].organization if creating else self.instance.organization
+
+        # 12 Dec 2026 — a plate already registered in this shop is a clear
+        # 400, not the database's unique (organization, plate_number) error.
+        plate = attrs.get("plate_number")
+        if plate:
+            taken = Vehicle.objects.filter(organization=organization, plate_number__iexact=plate)
+            if not creating:
+                taken = taken.exclude(pk=self.instance.pk)
+            if taken.exists():
+                raise serializers.ValidationError({"plate_number": f"Nomor plat {plate} sudah terdaftar di bengkel ini."})
+
+        if not creating and "brand" not in attrs and "model_name" not in attrs:
+            return attrs   # an edit that leaves Merek/Model alone
+
+        brand = str(attrs.get("brand", "" if creating else self.instance.brand) or "").strip().upper()
+        model_name = attrs.get("model_name", "" if creating else self.instance.model_name)
+        errors = {}
+        if brand not in BRANDS:
+            errors["brand"] = "Pilih merek kendaraan."
+        elif not str(model_name or "").strip():
+            errors["model_name"] = "Pilih model kendaraan."
+        else:
+            stored = resolve_vehicle_model(organization, brand, model_name)
+            if stored is None:
+                errors["model_name"] = (
+                    f"Model “{str(model_name).strip()}” belum ada di daftar {brand_label(brand)} — "
+                    f"tambahkan dulu lewat “+ Model baru”."
+                )
+            else:
+                model_name = stored
+        if errors:
+            raise serializers.ValidationError(errors)
+        attrs["brand"] = brand
+        attrs["model_name"] = model_name
+        return attrs
 
     def validate_customer(self, customer):
         request = self.context.get("request")
@@ -255,6 +325,39 @@ class VehicleSerializer(serializers.ModelSerializer):
         raise serializers.ValidationError(
             f"Pilih salah satu kelas: {', '.join(VEHICLE_CLASSES)} — atau kosongkan."
         )
+
+
+class DirectoryVehicleSerializer(serializers.ModelSerializer):
+    """12 Dec 2026 — one car row of Pelanggan & Kendaraan (read-only, light)."""
+    brand_label                   = serializers.SerializerMethodField()
+    is_due_for_service            = serializers.BooleanField(read_only=True)
+    is_registration_expiring_soon = serializers.BooleanField(read_only=True)
+
+    class Meta:
+        model  = Vehicle
+        fields = [
+            "id", "plate_number", "brand", "brand_label", "model_name", "model",
+            "manufacture_year", "body_style", "current_odometer_km",
+            "last_service_date", "registration_expiry",
+            "is_due_for_service", "is_registration_expiring_soon",
+        ]
+        read_only_fields = fields
+
+    def get_brand_label(self, vehicle):
+        return brand_label(vehicle.brand) if vehicle.brand else ""
+
+
+class DirectoryCustomerSerializer(serializers.ModelSerializer):
+    """
+    12 Dec 2026 — one customer of Pelanggan & Kendaraan with every car they
+    own. Expects vehicles prefetched (CustomerDirectoryView does).
+    """
+    vehicles = DirectoryVehicleSerializer(many=True, read_only=True)
+
+    class Meta:
+        model  = Customer
+        fields = ["id", "name", "phone", "email", "stnk_name", "customer_type", "vehicles"]
+        read_only_fields = fields
 
 
 class VehicleListSerializer(VehicleSerializer):
