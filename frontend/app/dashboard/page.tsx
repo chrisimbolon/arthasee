@@ -11,6 +11,7 @@ import {
 import { Customer, customersApi, Vehicle, vehiclesApi } from "@/lib/api/service";
 import { ActiveJob, activeJobsApi, dashboardApi, DashboardSummary } from "@/lib/api/workorders";
 import { READINESS_ACTION_HREF, READINESS_ACTION_LABEL } from "@/lib/readiness";
+import RestockAlertCard from "@/components/inventory/RestockAlertCard";
 import {
   AlertTriangle, ArrowLeftRight, Car, CheckCircle2, Circle, Clock, Landmark, Layers,
   Loader2, TrendingDown, TrendingUp, Users, Wallet, Wrench,
@@ -380,6 +381,10 @@ export default function DashboardOverviewPage() {
           )}
         </>
       )}
+
+      {/* 12 Dec 2026 — Stok Perlu Diisi (Made's notes): under Piutang / Utang,
+          hidden when nothing needs restocking. Fetches on its own. */}
+      <RestockAlertCard />
 
       {/* 1 Sep 2026 — Kas Harian. Made and Chris's own confirmed
           placement: same row-shape as the Piutang/Utang cards above

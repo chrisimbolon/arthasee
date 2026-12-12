@@ -14,6 +14,13 @@
 // tabs, with the tab in the URL (?tab=jasa). PartsTab is the former page body,
 // unchanged apart from its header row. The Jasa tab is
 // components/service/ServiceItemsPanel.tsx.
+//
+// 12 Dec 2026 — "Stok Perlu Diisi". The part form picks a Tingkat Peringatan
+// Stok (Mahal / Sedang / Cepat Habis / Atur sendiri / Tidak distok) instead
+// of a bare Stok Minimum; the list shows each part's tier and threshold, and
+// "Habis"/"Menipis" come from the backend's alert_threshold (one rule, in
+// apps/inventory/stock_alerts.py). ?stok=perlu-diisi opens the list filtered,
+// which is where the Ringkasan card links.
 // =============================================================================
 import {
   Supplier,
@@ -24,8 +31,13 @@ import {
   FluidBrand, ItemType, Part,
   PartFieldChange,
   partsApi, ReorderCadence, serviceItemsApi, StockAdjustment,
-  stockAdjustmentsApi, StockMovement, StockSummary, VehicleBrand, ViscosityGrade
+  stockAdjustmentsApi, StockAlertLevel, StockMovement, StockSummary, VehicleBrand, ViscosityGrade
 } from "@/lib/api/service";
+import { organizationsApi } from "@/lib/api/organizations";
+import {
+  STOCK_ALERT_CHIP, STOCK_ALERT_LABELS, STOCK_ALERT_LEVELS, stockAlertState, thresholdLabel,
+} from "@/lib/stockAlerts";
+import Link from "next/link";
 import {
   AlertTriangle, ClipboardList, Clock, History, Loader2, Package, Pencil, Plus, X,
 } from "lucide-react";
@@ -72,22 +84,18 @@ const CADENCE_LABELS: Record<Exclude<ReorderCadence, "">, string> = {
   BULANAN: "Bulanan", TIGA_BULANAN: "3 Bulanan",
 };
 
-// ── Sprint 7, Task 7.1's real behavioral rule, mirrored exactly on
-// the frontend: a HARIAN part is deliberately meant to sit at zero
-// stock (e.g. an expensive, on-demand sensor) — it must NEVER surface
-// as "Habis" or "Menipis", full stop, matching the backend's own
-// belt-and-suspenders guard in PartListView and stock_summary(). ───
+// ── 12 Dec 2026: "Habis" / "Menipis" ───────────────────────────────
+// No copy of the alert rule here: the backend sends each part's
+// alert_threshold, and stockAlertState() (lib/stockAlerts.ts) compares the
+// part's current stock with it. The old "HARIAN never alerts" exception that
+// lived here is retired; "Tidak distok" (alert_threshold = null) replaces it.
 
 function isOutOfStock(p: Part): boolean {
-  if (p.reorder_cadence === "HARIAN") return false;
-  return toNumber(p.current_stock) <= 0;
+  return stockAlertState(p) === "out";
 }
 
 function isLowStock(p: Part): boolean {
-  if (p.reorder_cadence === "HARIAN") return false;
-  const stockNum = toNumber(p.current_stock);
-  const minNum = toNumber(p.minimum_stock);
-  return stockNum > 0 && minNum > 0 && stockNum <= minNum;
+  return stockAlertState(p) === "low";
 }
 
 // ── 24 Aug 2026: real margin visibility, Made's own stated need ───
@@ -187,6 +195,96 @@ function SupplierCodesSection({ part }: { part: Part }) {
   );
 }
 
+// ── 12 Dec 2026: Tingkat Peringatan Stok picker ────────────────────
+// Five radio cards. The three tier cards show the shop's own numbers
+// (Pengaturan -> Peringatan Stok); until those load, they show the defaults.
+// "Atur sendiri" reveals this part's own Stok Minimum field.
+
+type TierNumbers = { MAHAL: string; SEDANG: string; CEPAT_HABIS: string };
+const DEFAULT_TIER_NUMBERS: TierNumbers = { MAHAL: "0", SEDANG: "2", CEPAT_HABIS: "5" };
+
+function tierHint(level: StockAlertLevel, numbers: TierNumbers): string {
+  switch (level) {
+    case "MAHAL":
+    case "SEDANG":
+    case "CEPAT_HABIS": {
+      const label = thresholdLabel(numbers[level]);
+      return label === "saat habis" ? "saat stok habis" : `stok ${label}`;
+    }
+    case "CUSTOM":
+      return "angka khusus part ini";
+    case "NOT_STOCKED":
+      return "dibeli saat ada pekerjaan — tanpa peringatan";
+  }
+}
+
+function StockAlertPicker({
+  value, minimumStock, unit, onChange, onMinimumStockChange,
+}: {
+  value: StockAlertLevel;
+  minimumStock: string;
+  unit: string;
+  onChange: (level: StockAlertLevel) => void;
+  onMinimumStockChange: (value: string) => void;
+}) {
+  const [numbers, setNumbers] = useState<TierNumbers>(DEFAULT_TIER_NUMBERS);
+
+  useEffect(() => {
+    organizationsApi.mine().then((res) => {
+      if (!res) return;
+      const o = res.organization;
+      setNumbers({ MAHAL: o.stock_alert_mahal, SEDANG: o.stock_alert_sedang, CEPAT_HABIS: o.stock_alert_cepat_habis });
+    }).catch(() => undefined);
+  }, []);
+
+  return (
+    <fieldset style={{ border: "none", margin: 0, padding: "14px 0 0", borderTop: "1px solid var(--line)", marginBottom: 14 }}>
+      <legend className="label" style={{ padding: 0, marginBottom: 4 }}>Tingkat Peringatan Stok</legend>
+      <p style={{ fontSize: 12, color: "var(--steel)", marginBottom: 10 }}>
+        Kapan part ini muncul di Ringkasan sebagai &ldquo;Stok Perlu Diisi&rdquo;.
+      </p>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 8 }}>
+        {STOCK_ALERT_LEVELS.map((level) => {
+          const selected = value === level;
+          return (
+            <label key={level} style={{
+              display: "flex", gap: 8, alignItems: "flex-start", cursor: "pointer",
+              padding: selected ? "9px 10px" : "10px 11px", borderRadius: 7,
+              border: selected ? "2px solid var(--rust)" : "1px solid var(--line)",
+              background: selected ? "var(--rust-light)" : "var(--paper-3)",
+            }}>
+              <input type="radio" name="stock_alert_level" value={level} checked={selected}
+                onChange={() => onChange(level)}
+                style={{ width: 16, height: 16, marginTop: 2, accentColor: "var(--rust)", flexShrink: 0 }} />
+              <span>
+                <span style={{ display: "block", fontSize: 13.5, fontWeight: 700, color: selected ? "var(--rust-dark)" : "var(--ink)" }}>
+                  {STOCK_ALERT_LABELS[level]}
+                </span>
+                <span style={{ fontSize: 12, color: selected ? "var(--rust-dark)" : "var(--steel)" }}>{tierHint(level, numbers)}</span>
+              </span>
+            </label>
+          );
+        })}
+      </div>
+      {value === "CUSTOM" && (
+        <div style={{ marginTop: 12 }}>
+          <label className="label" htmlFor="part-minimum-stock">Stok Minimum {unit && <span style={{ textTransform: "none", fontWeight: 400 }}>({unit})</span>}</label>
+          <input id="part-minimum-stock" className="input mono" type="number" min={0} step="any" inputMode="decimal"
+            value={minimumStock} onChange={(e) => onMinimumStockChange(e.target.value)} placeholder="0"
+            style={{ maxWidth: 160 }} />
+          <p style={{ fontSize: 12, color: "var(--steel)", marginTop: 6 }}>
+            Muncul di Stok Perlu Diisi saat stok sama dengan atau di bawah angka ini. 0 = hanya saat habis.
+          </p>
+        </div>
+      )}
+      <p style={{ fontSize: 12, color: "var(--steel)", marginTop: 10 }}>
+        Angka Mahal / Sedang / Cepat Habis berlaku untuk semua part dan diubah di{" "}
+        <Link href="/dashboard/settings/stock-alerts" style={{ color: "var(--rust)" }}>Pengaturan → Peringatan Stok</Link>.
+      </p>
+    </fieldset>
+  );
+}
+
 // ── Create/Edit part — one shared form, not two near-duplicates ───
 
 function PartFormModal({
@@ -203,7 +301,9 @@ function PartFormModal({
     unit: editingPart?.unit ?? "pcs",
     // 11 Dec 2026 — "250000.00" -> "250000" for RupiahInput; Number() reads both.
     unit_price: toRupiahValue(editingPart?.unit_price),
-    minimum_stock: editingPart?.minimum_stock ?? "",
+    // "5.00" -> "5" so the field reads naturally; Number() reads both.
+    minimum_stock: editingPart ? String(toNumber(editingPart.minimum_stock)) : "",
+    stock_alert_level: (editingPart?.stock_alert_level ?? "CUSTOM") as StockAlertLevel,
     item_type: (editingPart?.item_type ?? "SPARE_PART") as ItemType,
     vehicle_brand: (editingPart?.vehicle_brand ?? "") as VehicleBrand,
     fluid_brand: (editingPart?.fluid_brand ?? "") as FluidBrand,
@@ -231,6 +331,7 @@ function PartFormModal({
         name: form.name, sku: form.sku, unit: form.unit,
         unit_price: Number(form.unit_price) || 0,
         minimum_stock: Number(form.minimum_stock) || 0,
+        stock_alert_level: form.stock_alert_level,
         item_type: form.item_type,
         vehicle_brand: form.vehicle_brand,
         fluid_brand: form.fluid_brand,
@@ -257,7 +358,7 @@ function PartFormModal({
 
   return (
     <div style={{ position: "fixed", inset: 0, background: "rgba(23,24,26,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100 }}>
-      <div className="card" style={{ width: 460, maxHeight: "88vh", overflowY: "auto", background: "var(--paper-3)" }}>
+      <div className="card" style={{ width: "min(560px, calc(100vw - 32px))", maxHeight: "88vh", overflowY: "auto", background: "var(--paper-3)" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18 }}>
           <h2 style={{ fontSize: 18, fontWeight: 700 }}>{isEdit ? "Ubah Part" : "Tambah Part"}</h2>
           <button onClick={onClose} style={{ background: "none", border: "none", display: "flex" }}><X size={18} /></button>
@@ -310,10 +411,13 @@ function PartFormModal({
               Harga Beli (HPP) akan terisi otomatis setelah part ini menerima GRN pertamanya.
             </p>
           )}
-          <div style={{ marginBottom: 14 }}>
-            <label className="label">Stok Minimum</label>
-            <input className="input" type="number" min={0} value={form.minimum_stock} onChange={(e) => setForm({ ...form, minimum_stock: e.target.value })} placeholder="0" />
-          </div>
+          <StockAlertPicker
+            value={form.stock_alert_level}
+            minimumStock={form.minimum_stock}
+            unit={form.unit}
+            onChange={(level) => setForm({ ...form, stock_alert_level: level })}
+            onMinimumStockChange={(v) => setForm({ ...form, minimum_stock: v })}
+          />
 
           <div style={{ borderTop: "1px solid var(--line)", paddingTop: 14, marginBottom: 14 }}>
             <label className="label">Jenis Item</label>
@@ -366,9 +470,9 @@ function PartFormModal({
               ))}
             </select>
             <p style={{ fontSize: 12, color: "var(--steel)", marginTop: 6 }}>
-              {form.reorder_cadence === "HARIAN"
-                ? "Part Harian tidak akan pernah memicu peringatan \u201cStok Menipis\u201d atau \u201cStok Habis\u201d \u2014 stok 0 adalah kondisi yang benar untuk part ini."
-                : "Menentukan tab kategori tempat part ini muncul di halaman Spare Parts & Fluids."}
+              {/* 12 Dec 2026 — frequency no longer decides alerts (Tingkat Peringatan Stok does). */}
+              Seberapa sering part ini dicek. Menentukan tab kategori tempat part ini muncul di
+              halaman Spare Parts &amp; Fluids; tidak memengaruhi peringatan stok.
             </p>
           </div>
 
@@ -376,7 +480,7 @@ function PartFormModal({
 
           <p style={{ fontSize: 12.5, color: "var(--steel)", marginBottom: 14 }}>
             {isEdit
-              ? "Stok Minimum menentukan kapan part ini muncul di filter \u201cStok Menipis\u201d \u2014 0 berarti tidak ada peringatan dari ambang batas ini."
+              ? "Perubahan Tingkat Peringatan Stok tercatat di Riwayat Perubahan part ini."
               : "Stok awal dimulai dari 0 \u2014 gunakan \u201cTambah Stok\u201d setelah part dibuat untuk mencatat stok masuk pertama."}
           </p>
           <button className="btn-rust" type="submit" disabled={saving} style={{ width: "100%", justifyContent: "center" }}>
@@ -624,11 +728,14 @@ function CategoryCell({ part }: { part: Part }) {
 // Parts & Fluids" tab. onCountChange feeds the tab badge.
 function PartsTab({ onCountChange }: { onCountChange?: (count: number) => void }) {
   const router = useRouter();
+  // 12 Dec 2026 — the Ringkasan "Stok Perlu Diisi" card links here with
+  // ?stok=perlu-diisi, which opens the list already filtered.
+  const searchParams = useSearchParams();
   const [parts, setParts] = useState<Part[]>([]);
   const [summary, setSummary] = useState<StockSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<"ALL" | "HARIAN" | "MINGGUAN" | "BULANAN" | "TIGA_BULANAN" | "UNSET">("ALL");
-  const [lowStockOnly, setLowStockOnly] = useState(false);
+  const [lowStockOnly, setLowStockOnly] = useState(searchParams.get("stok") === "perlu-diisi");
   const [showForm, setShowForm] = useState(false);
   const [editingPart, setEditingPart] = useState<Part | null>(null);
   const [adjustingPart, setAdjustingPart] = useState<Part | null>(null);
@@ -676,7 +783,7 @@ function PartsTab({ onCountChange }: { onCountChange?: (count: number) => void }
     <div>
       {/* 11 Dec 2026 — the page title moved up to InventoryPage, shared by both tabs. */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 18 }}>
-        <p style={{ color: "var(--steel)", fontSize: 14 }}>{visibleParts.length} part {lowStockOnly ? "dengan stok menipis" : "tercatat"}</p>
+        <p style={{ color: "var(--steel)", fontSize: 14 }}>{visibleParts.length} part {lowStockOnly ? "perlu diisi" : "tercatat"}</p>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button
             className="btn-ghost"
@@ -713,7 +820,7 @@ function PartsTab({ onCountChange }: { onCountChange?: (count: number) => void }
           className={lowStockOnly ? "btn-rust" : "btn-ghost"}
           style={{ fontSize: 13, display: "flex", alignItems: "center", gap: 6 }}
         >
-          <AlertTriangle size={14} /> Stok Menipis
+          <AlertTriangle size={14} /> Stok Perlu Diisi
         </button>
       </div>
 
@@ -724,7 +831,7 @@ function PartsTab({ onCountChange }: { onCountChange?: (count: number) => void }
           <table className="data-table">
             <thead>
               <tr>
-                <th>Nama</th><th>SKU</th><th>Kategori</th><th>Frekuensi</th><th>Stok</th><th>Stok Min.</th>
+                <th>Nama</th><th>SKU</th><th>Kategori</th><th>Frekuensi</th><th>Stok</th><th>Peringatan</th>
                 <th>Harga Beli (HPP)</th><th>Harga Jual</th><th>Margin</th><th></th>
               </tr>
             </thead>
@@ -747,7 +854,21 @@ function PartsTab({ onCountChange }: { onCountChange?: (count: number) => void }
                       {isOut && <span className="pill due" style={{ marginLeft: 8, fontSize: 11 }}>Habis</span>}
                       {isLow && <span className="pill due" style={{ marginLeft: 8, fontSize: 11 }}>Menipis</span>}
                     </td>
-                    <td className="mono" style={{ fontSize: 13, color: "var(--steel)" }}>{toNumber(p.minimum_stock) > 0 ? `${p.minimum_stock} ${p.unit}` : "—"}</td>
+                    <td style={{ fontSize: 12.5, whiteSpace: "nowrap" }}>
+                      {/* 12 Dec 2026 — tier chip + the threshold it alerts at. */}
+                      <span style={{
+                        ...STOCK_ALERT_CHIP[p.stock_alert_level],
+                        borderRadius: 99, padding: "2px 8px", fontWeight: 600,
+                        border: p.stock_alert_level === "NOT_STOCKED" ? "1px solid var(--line)" : undefined,
+                      }}>
+                        {STOCK_ALERT_LABELS[p.stock_alert_level] ?? p.stock_alert_level}
+                      </span>
+                      {p.alert_threshold !== null && (
+                        <span className="mono" style={{ marginLeft: 6, color: "var(--steel)" }}>
+                          {thresholdLabel(p.alert_threshold)}
+                        </span>
+                      )}
+                    </td>
                     <td className="mono" style={{ color: hasCost ? undefined : "var(--steel-lt)" }}>
                       {hasCost ? formatRupiah(p.cost_price) : "—"}
                     </td>
@@ -776,7 +897,7 @@ function PartsTab({ onCountChange }: { onCountChange?: (count: number) => void }
               })}
               {visibleParts.length === 0 && (
                 <tr><td colSpan={10} style={{ textAlign: "center", padding: 32, color: "var(--steel)" }}>
-                  {lowStockOnly ? "Tidak ada part dengan stok menipis di kategori ini" : "Tidak ada part di kategori ini"}
+                  {lowStockOnly ? "Tidak ada part yang perlu diisi di kategori ini" : "Tidak ada part di kategori ini"}
                 </td></tr>
               )}
             </tbody>

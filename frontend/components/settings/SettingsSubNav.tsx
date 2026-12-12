@@ -13,6 +13,8 @@ import { usePathname } from "next/navigation";
 const SUBNAV = [
   { href: "/dashboard/settings/organization", label: "Profil Bengkel" },
   { href: "/dashboard/settings/accounting-period", label: "Periode Akuntansi" },
+  // 12 Dec 2026 — the number for each stock-alert tier (Stok Perlu Diisi).
+  { href: "/dashboard/settings/stock-alerts", label: "Peringatan Stok" },
   // Daftar Jasa (Phase 21, Task 21.3) left Pengaturan on 11 Dec 2026: it is
   // now the "Jasa" tab of Spare Parts & Jasa (/dashboard/inventory?tab=jasa).
   // Its old route redirects there.

@@ -98,6 +98,9 @@ export type VehicleBrand = "TOYOTA" | "HONDA" | "DAIHATSU" | "SUZUKI" | "MITSUBI
 export type FluidBrand = "SHELL" | "CASTROL" | "REPSOL" | "FASTRON" | "PERTAMINA_MEDITRAN" | "";
 export type ViscosityGrade = "10W-40" | "5W-30" | "SAE_90" | "SAE_140" | "";
 export type ReorderCadence = "HARIAN" | "MINGGUAN" | "BULANAN" | "TIGA_BULANAN" | "";
+// 12 Dec 2026 — "Stok Perlu Diisi" tier (Part.StockAlertLevel on the backend).
+// Labels and colours: lib/stockAlerts.ts.
+export type StockAlertLevel = "MAHAL" | "SEDANG" | "CEPAT_HABIS" | "CUSTOM" | "NOT_STOCKED";
 
 export interface Part {
   id:            string;
@@ -115,14 +118,16 @@ export interface Part {
   // a real GRN yet," not a guessed/zero cost — WorkOrderMaterialLine
   // itself falls back to unit_price for exactly this case.
   cost_price:    string;
-  // Real per-part reorder threshold — replaces what used to be a
-  // single hardcoded global "<=5" rule shared by every part. "0"
-  // means no threshold configured; a part completely out of stock
-  // still surfaces regardless of this value — UNLESS reorder_cadence
-  // is "HARIAN" (see below), where zero stock is the deliberately
-  // correct state, not a gap. See the backend's own Part.minimum_stock
-  // docstring for the full reasoning.
+  // The part's own threshold, used only when stock_alert_level is
+  // "CUSTOM" (Atur sendiri). "0" = alert only when stock runs out.
+  // 12 Dec 2026: the old "HARIAN never alerts" exception is retired.
   minimum_stock: string;
+  // 12 Dec 2026 — when this part shows under "Stok Perlu Diisi".
+  stock_alert_level: StockAlertLevel;
+  // Read-only, worked out by the backend (apps/inventory/stock_alerts.py):
+  // the stock level at or below which this part alerts ("2.00"), or null
+  // when it never does (Tidak distok). See stockAlertState().
+  alert_threshold: string | null;
   // Sprint 7, Task 7.1 — see the type comment above each type alias.
   item_type:       ItemType;
   vehicle_brand:   VehicleBrand;
@@ -169,6 +174,18 @@ export interface StockSummary {
   total_stock_value_basis:  string;
   out_of_stock_count:       number;
   low_stock_count:          number;
+  // 12 Dec 2026 — parts per stock-alert tier (every tier present).
+  alert_level_counts:       Record<StockAlertLevel, number>;
+}
+
+// 12 Dec 2026 — GET /api/parts/restock-alerts/, the Ringkasan card.
+export interface RestockAlerts {
+  count:              number;
+  out_of_stock_count: number;
+  thresholds:         { mahal: string; sedang: string; cepat_habis: string };
+  // Most urgent first: out of stock, then Mahal, Sedang, Cepat Habis,
+  // Atur sendiri, then by name.
+  results:            Part[];
 }
 
 export interface StockMovement {
@@ -366,6 +383,7 @@ export interface PartTaxonomyPayload {
   fluid_brand?:     FluidBrand;
   viscosity_grade?: ViscosityGrade;
   reorder_cadence?: ReorderCadence;
+  stock_alert_level?: StockAlertLevel;
 }
 
 export const partsApi = {
@@ -389,6 +407,11 @@ export const partsApi = {
   },
   async stockSummary(): Promise<StockSummary> {
     const { data } = await api.get("/api/parts/stock-summary/");
+    return data;
+  },
+  // 12 Dec 2026 — "Stok Perlu Diisi" on Ringkasan.
+  async restockAlerts(): Promise<RestockAlerts> {
+    const { data } = await api.get("/api/parts/restock-alerts/");
     return data;
   },
   async movements(partId: string): Promise<StockMovement[]> {

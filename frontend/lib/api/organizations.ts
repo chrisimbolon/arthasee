@@ -39,6 +39,12 @@ export interface Organization {
   // `attachment` field already is — null when no logo has been
   // uploaded yet.
   logo:         string | null;
+  // 12 Dec 2026 — Pengaturan -> Peringatan Stok: the number for each
+  // stock-alert tier, as decimal strings ("2.00"). Owner-editable via
+  // update() below.
+  stock_alert_mahal:       string;
+  stock_alert_sedang:      string;
+  stock_alert_cepat_habis: string;
 }
 
 export const organizationsApi = {
@@ -65,6 +71,7 @@ export const organizationsApi = {
   async update(payload: {
     name?: string; invoice_code?: string; phone?: string; address?: string;
     requires_sequential_period_closing?: boolean;
+    stock_alert_mahal?: string; stock_alert_sedang?: string; stock_alert_cepat_habis?: string;
   }): Promise<Organization> {
     const { data } = await api.patch("/api/organizations/mine/", payload);
     return data.organization;

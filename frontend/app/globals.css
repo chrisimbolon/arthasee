@@ -16,6 +16,9 @@
   --hazard: #E8A93B;
   --hazard-dark: #B8811F;
   --hazard-light: #F5E3C2;
+  /* 12 Dec 2026 — readable text on --hazard-light (stock-alert chips); */
+  /* --hazard-dark is too light for small text there. */
+  --hazard-ink: #7A5410;
   --danger: #B23A2E;
   --danger-light: #F3D9D4;
   --line: rgba(23, 24, 26, 0.12);
