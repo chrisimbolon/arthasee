@@ -118,6 +118,19 @@ def _resolve_model(organization, brand, name, shop_cache):
     return None
 
 
+def resolve_vehicle_model(organization, brand, name):
+    """
+    12 Dec 2026 — the stored spelling of model `name` for `brand`, from the
+    shared list or this shop's own models, or None when it is on neither.
+    Public so the vehicle form (apps.service VehicleSerializer) checks
+    Merek/Model with exactly the same rule as part fitment.
+    """
+    name = clean_model_name(str(name or ""))
+    if brand not in BRANDS or not name:
+        return None
+    return _resolve_model(organization, brand, name, {})
+
+
 def _parse_year(value, row_no, label, errors):
     if value in (None, ""):
         return None
