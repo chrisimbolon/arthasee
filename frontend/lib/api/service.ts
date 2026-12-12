@@ -9,6 +9,8 @@ export interface Customer {
   id:            string;
   name:          string;
   phone:         string;
+  // 12 Dec 2026 — now on the API (Tambah Pelanggan asks for it).
+  email:         string;
   stnk_name:     string;
   // Distinguishes institutional/tender clients (government bodies,
   // police, large companies) from regular walk-in customers — added
@@ -71,7 +73,13 @@ export interface Vehicle {
   manufacture_year:         number;
   vehicle_type:             string;
   body_style:               string;
+  // 12 Dec 2026 — the DISPLAY name ("Toyota Avanza"), built by the backend
+  // from brand + model_name; read-only. A vehicle saved before Merek/Model
+  // existed has brand "" and keeps the text it was typed with.
   model:                    string;
+  brand:                    string;   // vehicle-list code, e.g. "TOYOTA"; "" = not picked yet
+  brand_label:              string;   // "Toyota"; "" when brand is ""
+  model_name:               string;   // "Avanza"
   chassis_number:           string;
   engine_number:            string;
   bpkb_number:              string;
@@ -280,6 +288,32 @@ export interface StockOpnameSession {
   updated_at:       string;
 }
 
+// 12 Dec 2026 — GET /api/customers/directory/ (Pelanggan & Kendaraan).
+export interface DirectoryVehicle {
+  id:                  string;
+  plate_number:        string;
+  brand:               string;
+  brand_label:         string;
+  model_name:          string;
+  model:               string;   // display name; old free text when brand is ""
+  manufacture_year:    number;
+  body_style:          string;
+  current_odometer_km: number;
+  last_service_date:   string | null;
+  registration_expiry: string | null;
+  is_due_for_service:  boolean;
+  is_registration_expiring_soon: boolean;
+}
+export interface DirectoryCustomer {
+  id:            string;
+  name:          string;
+  phone:         string;
+  email:         string;
+  stnk_name:     string;
+  customer_type: CustomerType;
+  vehicles:      DirectoryVehicle[];   // by plate
+}
+
 export const customersApi = {
   async list(opts?: { search?: string; customerType?: CustomerType }): Promise<Customer[]> {
     const params: Record<string, string> = {};
@@ -288,11 +322,26 @@ export const customersApi = {
     const { data } = await api.get("/api/customers/", { params });
     return data.results;
   },
-  async create(payload: { name: string; phone?: string; stnk_name?: string; customer_type?: CustomerType }): Promise<Customer> {
+  async create(payload: { name: string; phone?: string; email?: string; stnk_name?: string; customer_type?: CustomerType }): Promise<Customer> {
     const { data } = await api.post("/api/customers/", payload);
     return data.customer;
   },
-  async update(id: string, payload: Partial<{ name: string; phone: string; stnk_name: string; customer_type: CustomerType }>): Promise<Customer> {
+  // 12 Dec 2026 — Pelanggan & Kendaraan: every customer with every car.
+  async directory(): Promise<DirectoryCustomer[]> {
+    const { data } = await api.get("/api/customers/directory/");
+    return data.customers;
+  },
+  // 12 Dec 2026 — Tambah Pelanggan: the customer and their first car
+  // together, or not at all (vehicle null = customer only). A 400 carries
+  // errors.customer or errors.vehicle (field -> messages).
+  async createWithVehicle(payload: {
+    customer: { name: string; phone?: string; email?: string; stnk_name?: string; customer_type?: CustomerType };
+    vehicle: Omit<VehicleCreatePayload, "customer"> | null;
+  }): Promise<{ customer: Customer; vehicle: Vehicle | null }> {
+    const { data } = await api.post("/api/customers/with-vehicle/", payload);
+    return { customer: data.customer, vehicle: data.vehicle };
+  },
+  async update(id: string, payload: Partial<{ name: string; phone: string; email: string; stnk_name: string; customer_type: CustomerType }>): Promise<Customer> {
     const { data } = await api.put(`/api/customers/${id}/`, payload);
     return data.customer;
   },
@@ -326,9 +375,12 @@ export interface CustomerFieldChange {
   changed_at:       string;
 }
 
+// 12 Dec 2026 — Merek + Model from the vehicle list (brand, model_name);
+// the backend builds the display `model` and refuses free text.
+// vehicle_type defaults to "Mobil" on the backend.
 export interface VehicleCreatePayload {
   customer: string; plate_number: string; manufacture_year: number;
-  vehicle_type: string; model: string; current_odometer_km?: number;
+  brand: string; model_name: string; vehicle_type?: string; current_odometer_km?: number;
   body_style?: string; chassis_number?: string; engine_number?: string;
   bpkb_number?: string; color?: string; registration_expiry?: string;
 }
@@ -386,7 +438,10 @@ export interface VehicleFieldChange {
 export interface VehicleEditPayload {
   plate_number?:        string;
   vehicle_type?:         string;
-  model?:                string;
+  // 12 Dec 2026 — send both, or neither (an edit that leaves Merek/Model
+  // alone keeps an old free-text vehicle as it is).
+  brand?:                string;
+  model_name?:           string;
   manufacture_year?:     number;
   body_style?:           string;
   color?:                string;

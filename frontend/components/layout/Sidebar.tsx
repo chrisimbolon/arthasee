@@ -4,7 +4,7 @@
 // =============================================================================
 import { useAuth } from "@/context/AuthContext";
 import { organizationsApi } from "@/lib/api/organizations";
-import { Activity, Briefcase, Calculator, Calendar, Car, LayoutDashboard, LogOut, Mail, Package, Phone, Receipt, Settings, ShoppingCart, TrendingUp, Users, Wrench } from "lucide-react";
+import { Activity, Briefcase, Calculator, Calendar, LayoutDashboard, LogOut, Mail, Package, Phone, Receipt, Settings, ShoppingCart, TrendingUp, Users, Wrench } from "lucide-react";
 // import { Activity, Briefcase, Car, LayoutDashboard, LogOut, Mail, Package, Phone, Settings, Users, Wrench } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -15,8 +15,8 @@ const NAV = [
   { href: "/dashboard",           icon: LayoutDashboard, label: "Ringkasan" },
   { href: "/dashboard/active-jobs", icon: Activity,       label: "Daftar Work Order" },
   { href: "/dashboard/appointments", icon: Calendar,      label: "Janji Temu" },  
-  { href: "/dashboard/customers", icon: Users,            label: "Pelanggan" },
-  { href: "/dashboard/vehicles",  icon: Car,              label: "Kendaraan" },
+  // 12 Dec 2026 — Pelanggan and Kendaraan are one page (Pak Made's request).
+  { href: "/dashboard/customers", icon: Users,            label: "Pelanggan & Kendaraan" },
   // 11 Dec 2026 — "Spare Parts & Fluids" became "Spare Parts & Jasa": the page
   // now holds Daftar Jasa as a second tab (Made looked for jasa here).
   { href: "/dashboard/inventory", icon: Package,          label: "Spare Parts & Jasa" },
@@ -46,6 +46,11 @@ const NAV = [
   // main nav, not the account section.
   { href: "/dashboard/letters",   icon: Mail,             label: "Surat Masuk/Keluar" },
 ];
+
+// 12 Dec 2026 — pages that keep a nav item selected besides its own route.
+const ALSO_ACTIVE: Record<string, string[]> = {
+  "/dashboard/customers": ["/dashboard/vehicles", "/dashboard/customer-detail", "/dashboard/vehicle-detail"],
+};
 
 export default function Sidebar() {
   const pathname = usePathname();
@@ -108,9 +113,12 @@ export default function Sidebar() {
           // Same result as before for Akuntansi and Pembelian.
           const sectionPrefix = ["/dashboard/accounting", "/dashboard/purchasing", "/dashboard/inventory"]
             .find((prefix) => item.href.startsWith(prefix));
+          // 12 Dec 2026 — Pelanggan & Kendaraan stays selected on the
+          // customer and vehicle detail pages (and the old vehicles route).
+          const alsoActive = ALSO_ACTIVE[item.href] ?? [];
           const active = sectionPrefix
             ? pathname === sectionPrefix || pathname.startsWith(`${sectionPrefix}/`)
-            : pathname === item.href;
+            : pathname === item.href || alsoActive.includes(pathname);
           const Icon = item.icon;
           return (
             // 11 Dec 2026 — hover + selected colours come from .nav-item in

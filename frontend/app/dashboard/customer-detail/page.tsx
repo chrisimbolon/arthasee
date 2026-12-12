@@ -208,7 +208,7 @@ function CustomerDetailContent() {
   return (
     <div>
       <Link href="/dashboard/customers" style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13.5, color: "var(--steel)", marginBottom: 18 }}>
-        <ArrowLeft size={14} /> Kembali ke Pelanggan
+        <ArrowLeft size={14} /> Kembali ke Pelanggan &amp; Kendaraan
       </Link>
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
