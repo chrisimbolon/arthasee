@@ -4,11 +4,12 @@
 from apps.core.views import TenantScopedAPIView
 from apps.organizations.models import Organization
 from apps.service.models import ServiceRecord
-from django.db.models import ProtectedError, Q
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db.models import ProtectedError, Q, prefetch_related_objects
 from rest_framework import status
 from rest_framework.response import Response
 
-from . import reports
+from . import fitment, reports
 from .models import Part, PartUsage, StockAdjustment, StockOpnameSession
 from .serializers import (PartFieldChangeSerializer, PartSerializer,
                           PartUsageSerializer, StockAdjustmentSerializer,
@@ -31,7 +32,8 @@ class PartListView(TenantScopedAPIView):
     model = Part
 
     def get(self, request):
-        parts = self.get_queryset().order_by("name")
+        # prefetch: PartSerializer lists each part's fitment (12 Dec 2026).
+        parts = self.get_queryset().order_by("name").prefetch_related("fitments")
         search = request.query_params.get("search")
         if search:
             parts = parts.filter(Q(name__icontains=search) | Q(sku__icontains=search))
@@ -88,6 +90,8 @@ class PartDetailView(TenantScopedAPIView):
         serializer = PartSerializer(part, data=request.data, partial=True)
         if serializer.is_valid():
             part.apply_edit(changed_by=request.user, **serializer.validated_data)
+            # 12 Dec 2026 — a part that became a Fluida fits every car.
+            fitment.clear_for_fluid(part, changed_by=request.user)
             return Response({"success": True, "part": PartSerializer(part).data})
         return Response({"success": False, "errors": serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -244,6 +248,80 @@ class PartStockSummaryView(TenantScopedAPIView):
         return membership.organization if membership else None
 
 
+class PartFitmentsView(TenantScopedAPIView):
+    """
+    PUT /api/parts/<id>/fitments/ — 12 Dec 2026, "Cocok untuk kendaraan".
+    Body: {"fitments": [{"brand": "TOYOTA", "model": "Avanza",
+    "year_from": 2012, "year_to": 2021}, ...]} — the part's complete new
+    list (send [] to clear it). Replaces every row at once; see
+    fitment.replace_fitments() for the checks and the history entry.
+    400 lists one readable message per problem ("Baris 2: ...").
+    """
+    model = Part
+
+    def put(self, request, pk):
+        part = self.get_object(pk)
+        body = request.data if isinstance(request.data, dict) else {}
+        try:
+            fitment.replace_fitments(part, body.get("fitments", None), changed_by=request.user)
+        except DjangoValidationError as exc:
+            return Response(
+                {"success": False, "errors": {"fitments": exc.messages}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        part = self.get_queryset().prefetch_related("fitments").get(pk=part.pk)
+        return Response({"success": True, "part": PartSerializer(part).data})
+
+
+class VehicleCatalogView(TenantScopedAPIView):
+    """
+    GET /api/vehicle-catalog/ — 12 Dec 2026. Every brand with its models
+    (the shared list in vehicle_catalog.py plus this shop's own), and the
+    production-year range the part form accepts.
+    """
+    model = Part
+
+    def get(self, request):
+        org = self.get_organization()
+        if org is None:
+            return Response(
+                {"success": False, "message": "Anda belum tergabung dalam bengkel manapun."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        return Response({
+            "success": True,
+            "brands": fitment.catalog_for(org),
+            "earliest_year": fitment.EARLIEST_YEAR,
+            "latest_year": fitment.latest_year(),
+        })
+
+
+class VehicleCatalogModelView(TenantScopedAPIView):
+    """
+    POST /api/vehicle-catalog/models/ {"brand": "TOYOTA", "name": "Agya GR"}
+    — "+ Model baru" in the part form. 201 when the model was added for
+    this shop, 200 when it already existed (returned as it is stored).
+    """
+    model = Part
+
+    def post(self, request):
+        org = self.get_organization()
+        if org is None:
+            return Response(
+                {"success": False, "message": "Anda belum tergabung dalam bengkel manapun."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        body = request.data if isinstance(request.data, dict) else {}
+        try:
+            name, created = fitment.add_shop_model(org, body.get("brand"), body.get("name"))
+        except DjangoValidationError as exc:
+            return Response({"success": False, "message": " ".join(exc.messages)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            {"success": True, "brand": str(body.get("brand")).strip().upper(), "name": name, "created": created},
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+
 class PartRestockAlertsView(TenantScopedAPIView):
     """
     GET /api/parts/restock-alerts/ — 12 Dec 2026, the "Stok Perlu Diisi"
@@ -264,6 +342,7 @@ class PartRestockAlertsView(TenantScopedAPIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
         thresholds, parts = parts_needing_restock(org)
+        prefetch_related_objects(parts, "fitments")   # each part's fitment (12 Dec 2026)
         serializer = PartSerializer(
             parts, many=True, context={"alert_thresholds": {org.id: thresholds}},
         )
