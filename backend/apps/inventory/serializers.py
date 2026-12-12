@@ -6,6 +6,7 @@ from rest_framework import serializers
 
 from .models import (Part, PartFieldChange, PartUsage, StockAdjustment,
                      StockOpnameLineItem, StockOpnameSession)
+from .fitment import effective_fitments
 from .stock_alerts import AlertThresholds, alert_threshold
 
 
@@ -32,12 +33,17 @@ class PartSerializer(serializers.ModelSerializer):
     # Views that serialize many parts pass context["alert_thresholds"]
     # ({organization_id: AlertThresholds}) to avoid one lookup per part.
     alert_threshold = serializers.SerializerMethodField()
+    # 12 Dec 2026 — "Cocok untuk kendaraan": read-only here; written only
+    # through PUT /api/parts/<id>/fitments/ (apps/inventory/fitment.py).
+    # A part still carrying the old single vehicle_brand shows it as one
+    # brand-wide row with legacy=true. Fluids: always [].
+    fitments = serializers.SerializerMethodField()
 
     class Meta:
         model  = Part
         fields = [
             "id", "name", "sku", "unit", "current_stock", "unit_price", "cost_price", "minimum_stock",
-            "stock_alert_level", "alert_threshold",
+            "stock_alert_level", "alert_threshold", "fitments",
             "item_type", "vehicle_brand", "fluid_brand", "viscosity_grade", "reorder_cadence",
             "created_at", "updated_at",
         ]
@@ -66,6 +72,9 @@ class PartSerializer(serializers.ModelSerializer):
             cache[part.organization_id] = thresholds
         value = alert_threshold(part, thresholds)
         return None if value is None else f"{value:.2f}"
+
+    def get_fitments(self, part):
+        return effective_fitments(part)
 
     def validate_minimum_stock(self, value):
         # 12 Dec 2026 — a negative "Stok Min" never meant anything; the
