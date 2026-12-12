@@ -53,6 +53,17 @@ partial GRN. Read-only from the API's own PartSerializer — same
 "system-derived, never manually entered" treatment already given to
 current_stock, since a hand-typed cost_price would immediately
 diverge from the real GRN history this whole fix depends on.
+
+--- stock_alert_level (12 Dec 2026): "Stok Perlu Diisi" ---
+From Made's notes: an expensive part (Alternator) needs restocking when it
+runs out, a mid-priced one (kanvas rem, master rem, wiper) at 2 left, a
+fast-moving one (oli, filter oli, coolant, lampu) at 5 left. Each part picks
+a tier; the shop sets each tier's number once (Organization.stock_alert_*).
+"Atur sendiri" keeps a part's own minimum_stock, and is where every part
+that existed before this field starts. The old "Frekuensi Harian never
+alerts" rule is retired (Chris + Made, 12 Dec 2026): reorder_cadence only
+says how often a part is checked now, never whether it alerts. The one rule
+lives in apps/inventory/stock_alerts.py.
 """
 import uuid
 from decimal import Decimal
@@ -110,7 +121,18 @@ class Part(TenantScopedModel):
         BULANAN       = "BULANAN",       "Bulanan"
         TIGA_BULANAN  = "TIGA_BULANAN",  "3 Bulanan"
 
-    id   = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    class StockAlertLevel(models.TextChoices):
+        # 12 Dec 2026 — the tier decides when a part shows under "Stok
+        # Perlu Diisi". MAHAL/SEDANG/CEPAT_HABIS read their number from the
+        # shop's settings (Organization.stock_alert_*); CUSTOM reads this
+        # part's own minimum_stock; NOT_STOCKED never alerts.
+        MAHAL        = "MAHAL",        "Mahal"
+        SEDANG       = "SEDANG",       "Sedang"
+        CEPAT_HABIS  = "CEPAT_HABIS",  "Cepat Habis"
+        CUSTOM       = "CUSTOM",       "Atur sendiri"
+        NOT_STOCKED  = "NOT_STOCKED",  "Tidak distok"
+
+    id   =models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=200, verbose_name="Nama Part")
     sku  = models.CharField(
         max_length=50, blank=True, verbose_name="Kode/SKU",
@@ -158,10 +180,13 @@ class Part(TenantScopedModel):
     # default=0 means "no threshold configured — never flag this
     # part as low stock purely from its own threshold." A part
     # completely out of stock (current_stock <= 0) still surfaces
-    # regardless of this setting — see PartListView's own low_stock
-    # filter — since "zero" needs no configuration to be meaningful,
-    # UNLESS reorder_cadence is HARIAN (see below) — zero stock is
-    # the deliberately correct state for a HARIAN part, not a gap.
+    # regardless of this setting, since "zero" needs no configuration
+    # to be meaningful.
+    #
+    # 12 Dec 2026 — only read when stock_alert_level is CUSTOM ("Atur
+    # sendiri"); the other tiers use the shop's own numbers. The old
+    # HARIAN exception that used to sit here is retired — a part that
+    # should never alert is now stock_alert_level=NOT_STOCKED.
     #
     # Every part that existed before this field shipped was
     # backfilled to 5 by this migration's own data step, preserving
@@ -171,7 +196,16 @@ class Part(TenantScopedModel):
     # how that split is achieved.
     minimum_stock = models.DecimalField(
         max_digits=10, decimal_places=2, default=0, verbose_name="Stok Minimum",
-        help_text="Ambang batas peringatan stok menipis untuk part ini — 0 berarti tidak ada peringatan dari threshold ini (part yang benar-benar habis tetap muncul, kecuali untuk part dengan Frekuensi Pengecekan Harian).",
+        help_text="Dipakai bila Tingkat Peringatan = Atur sendiri: part muncul di Stok Perlu Diisi saat stok sama dengan atau di bawah angka ini. 0 berarti hanya saat stok habis.",
+    )
+    # 12 Dec 2026 — see StockAlertLevel above and apps/inventory/
+    # stock_alerts.py. default=CUSTOM: every existing part keeps exactly
+    # the minimum_stock it has today; Made moves parts into tiers from
+    # the part form whenever he likes.
+    stock_alert_level = models.CharField(
+        max_length=20, choices=StockAlertLevel.choices, default=StockAlertLevel.CUSTOM,
+        verbose_name="Tingkat Peringatan Stok",
+        help_text="Kapan part ini muncul di Stok Perlu Diisi pada Ringkasan.",
     )
     # ── Sprint 7, Task 7.1: taxonomy ─────────────────────────────
     item_type = models.CharField(
@@ -249,9 +283,9 @@ class Part(TenantScopedModel):
     # out of FIELD_LABELS anyway as a real, structural guarantee —
     # not just an assumption about caller discipline.
     #
-    # Five of the ten trackable fields are real TextChoices fields
+    # Six of the eleven trackable fields are real TextChoices fields
     # (item_type/vehicle_brand/fluid_brand/viscosity_grade/
-    # reorder_cadence) — _display_value() resolves each to its real
+    # reorder_cadence/stock_alert_level) — _display_value() resolves each to its real
     # human-readable label ("Spare Part", not "SPARE_PART") before
     # storage, same real treatment Customer.apply_edit() already
     # gives customer_type, just generalized across five fields
@@ -262,6 +296,7 @@ class Part(TenantScopedModel):
         "unit":             "Satuan",
         "unit_price":       "Harga Satuan",
         "minimum_stock":    "Stok Minimum",
+        "stock_alert_level": "Tingkat Peringatan Stok",
         "item_type":        "Jenis Item",
         "vehicle_brand":    "Merk Kendaraan",
         "fluid_brand":      "Merk Fluida",
@@ -279,6 +314,7 @@ class Part(TenantScopedModel):
         "fluid_brand":      "FluidBrand",
         "viscosity_grade":  "ViscosityGrade",
         "reorder_cadence":  "ReorderCadence",
+        "stock_alert_level": "StockAlertLevel",
     }
 
     def _display_value(self, field_name, value):
