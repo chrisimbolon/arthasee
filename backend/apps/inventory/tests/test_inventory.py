@@ -625,129 +625,13 @@ class PartMigrationBackfillTests(InventoryAPITestBase):
         self.assertEqual(part.reorder_cadence, "")
 
 
-class HarianReorderCadenceLowStockTests(InventoryAPITestBase):
-    """
-    Sprint 7, Task 7.1 — the real behavioral fix: a HARIAN part
-    (e.g. an on-demand sensor deliberately kept at zero stock) must
-    NEVER surface in the low_stock filter, unconditionally — not
-    just for the zero-stock case, but even if a HARIAN part were
-    somehow given a non-zero minimum_stock too (belt-and-suspenders,
-    matching the view's own widened guard).
-    """
-
-    def test_harian_part_at_zero_stock_never_flags_low_stock(self):
-        Part.objects.create(
-            organization=self.org, name="Sensor Oksigen", current_stock=Decimal("0"),
-            minimum_stock=Decimal("0"), reorder_cadence=Part.ReorderCadence.HARIAN,
-        )
-        resp = self.client.get("/api/parts/?low_stock=true")
-        self.assertEqual(resp.data["count"], 0)
-
-    def test_harian_part_below_a_configured_threshold_still_never_flags(self):
-        """
-        Defensive case — even if someone mistakenly configures a
-        minimum_stock on a HARIAN part, the HARIAN exclusion still
-        wins. The guard excludes the whole cadence, not just the
-        zero-stock half of the filter.
-        """
-        Part.objects.create(
-            organization=self.org, name="Sensor Dengan Threshold", current_stock=Decimal("1"),
-            minimum_stock=Decimal("5"), reorder_cadence=Part.ReorderCadence.HARIAN,
-        )
-        resp = self.client.get("/api/parts/?low_stock=true")
-        self.assertEqual(resp.data["count"], 0)
-
-    def test_non_harian_part_at_zero_stock_still_flags_as_before(self):
-        """
-        Regression proof — the HARIAN guard must not accidentally
-        suppress the existing, correct zero-stock behavior for every
-        OTHER cadence (or for parts with no cadence set at all, the
-        real migration-backfill state for Busi/Filter).
-        """
-        Part.objects.create(
-            organization=self.org, name="Filter Biasa", current_stock=Decimal("0"),
-            minimum_stock=Decimal("0"), reorder_cadence=Part.ReorderCadence.MINGGUAN,
-        )
-        resp = self.client.get("/api/parts/?low_stock=true")
-        self.assertEqual(resp.data["count"], 1)
-
-    def test_untagged_part_at_zero_stock_still_flags(self):
-        """
-        A part with reorder_cadence="" (the real state for every
-        pre-Sprint-7 part until Made categorizes it) must keep
-        today's exact existing zero-stock alerting behavior — the
-        HARIAN exclusion is a string-equality exclude(), which
-        correctly never matches an empty string.
-        """
-        Part.objects.create(
-            organization=self.org, name="Belum Ditandai", current_stock=Decimal("0"), minimum_stock=Decimal("0"),
-        )
-        resp = self.client.get("/api/parts/?low_stock=true")
-        self.assertEqual(resp.data["count"], 1)
-
-class StockSummaryHarianExclusionTests(APITestCase):
-    """
-    Sprint 7, Task 7.1 (follow-up fix) — proves stock_summary()'s
-    out_of_stock_count/low_stock_count now match PartListView's
-    ?low_stock=true filter exactly. Before this fix, a HARIAN part at
-    zero stock was correctly hidden from the parts list but still
-    wrongly counted on the dashboard's own "Stok Habis" card — two
-    views of the same data disagreeing about the same part.
-    """
-
-    def setUp(self):
-        self.org = Organization.objects.create(name="Arya Motor Harian Summary", invoice_code="AMHS")
-
-    def test_harian_zero_stock_excluded_from_out_of_stock_count(self):
-        from .. import reports
-        Part.objects.create(
-            organization=self.org, name="Sensor", current_stock=Decimal("0"),
-            minimum_stock=Decimal("0"), reorder_cadence=Part.ReorderCadence.HARIAN,
-        )
-        result = reports.stock_summary(self.org)
-        self.assertEqual(result["out_of_stock_count"], 0)
-        # Still counted in the honest catalog total — a HARIAN part
-        # is a real part, just not a reorder signal.
-        self.assertEqual(result["total_parts"], 1)
-
-    def test_non_harian_zero_stock_still_counts_as_before(self):
-        """Regression proof — the fix must not suppress the real, existing case."""
-        from .. import reports
-        Part.objects.create(
-            organization=self.org, name="Filter", current_stock=Decimal("0"),
-            minimum_stock=Decimal("0"), reorder_cadence=Part.ReorderCadence.MINGGUAN,
-        )
-        result = reports.stock_summary(self.org)
-        self.assertEqual(result["out_of_stock_count"], 1)
-
-    def test_summary_and_list_filter_agree_on_the_same_harian_part(self):
-        """
-        The real proof this fix was for — both endpoints, asked
-        about the exact same part, must now give consistent answers.
-        """
-        from apps.authentication.models import CustomUser
-        from apps.organizations.models import OrganizationMembership
-
-        from .. import reports
-
-        part = Part.objects.create(
-            organization=self.org, name="Sensor Konsisten", current_stock=Decimal("0"),
-            minimum_stock=Decimal("0"), reorder_cadence=Part.ReorderCadence.HARIAN,
-        )
-        owner = CustomUser.objects.create_user(
-            email="owner.summary@test.id", password="pass12345!",
-            full_name="Owner", role=CustomUser.Role.OWNER,
-        )
-        OrganizationMembership.objects.create(
-            organization=self.org, user=owner, role="owner", is_active=True,
-        )
-        self.client.force_authenticate(user=owner)
-
-        summary = reports.stock_summary(self.org)
-        list_resp = self.client.get("/api/parts/?low_stock=true")
-
-        self.assertEqual(summary["out_of_stock_count"], 0)
-        self.assertEqual(list_resp.data["count"], 0)
+# 12 Dec 2026 — HarianReorderCadenceLowStockTests and
+# StockSummaryHarianExclusionTests lived here. They guarded "a HARIAN part
+# never alerts", a rule Chris and Made retired when stock-alert tiers
+# arrived: reorder_cadence no longer decides alerts, Part.stock_alert_level
+# does, and "never alert" is now stock_alert_level=NOT_STOCKED. Their
+# replacements, including proof the old rule is gone, are in
+# test_stock_alerts.py.
 
 class StockOpnameSessionTests(InventoryAPITestBase):
     """
