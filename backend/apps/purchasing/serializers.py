@@ -3,6 +3,7 @@
 # =============================================================================
 from decimal import Decimal
 
+from apps.inventory.fitment import effective_fitments
 from rest_framework import serializers
 
 from .models import (GoodsReceivedNote, GoodsReceivedNoteLineItem,
@@ -133,12 +134,19 @@ class GoodsReceivedNoteLineItemSerializer(serializers.ModelSerializer):
     # supplier_sku, resolved against THIS GRN's own supplier.
     supplier_sku = serializers.SerializerMethodField()
     subtotal     = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)
+    # 12 Dec 2026 — Penerimaan Barang shows what each received part fits,
+    # read-only, with a link to the part to change it (Chris's call). This
+    # is the part's CURRENT fitment, not a snapshot: it describes the part,
+    # not this delivery, so it is deliberately not frozen with the GRN.
+    part_item_type = serializers.CharField(source="part.item_type", read_only=True)
+    part_fitments  = serializers.SerializerMethodField()
 
     class Meta:
         model  = GoodsReceivedNoteLineItem
         fields = [
             "id", "part", "part_name", "supplier_sku", "purchase_order_line_item",
             "quantity", "unit_cost", "subtotal", "created_at",
+            "part_item_type", "part_fitments",
         ]
         read_only_fields = fields  # frozen — GRN and its lines are never edited, same as Invoice
 
@@ -147,6 +155,9 @@ class GoodsReceivedNoteLineItemSerializer(serializers.ModelSerializer):
             part_id=obj.part_id, supplier_id=obj.goods_received_note.supplier_id,
         ).first()
         return code.supplier_sku if code else None
+
+    def get_part_fitments(self, obj):
+        return effective_fitments(obj.part)
 
 
 class GoodsReceivedNoteSerializer(serializers.ModelSerializer):
