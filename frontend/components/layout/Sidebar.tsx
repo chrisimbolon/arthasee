@@ -68,7 +68,9 @@ export default function Sidebar() {
   const settingsActive = pathname.startsWith("/dashboard/settings/");
 
   return (
-    <aside style={{ width: 240, minHeight: "100vh", background: "var(--paper-3)", borderRight: "1px solid var(--line)", display: "flex", flexDirection: "column", padding: "22px 16px" }}>
+    // 12 Dec 2026 — 240 -> 256 px so "Pelanggan & Kendaraan" (bold when
+    // selected, ~162 px) fits on one line; nothing else depends on the width.
+    <aside style={{ width: 256, flexShrink: 0, minHeight: "100vh", background: "var(--paper-3)", borderRight: "1px solid var(--line)", display: "flex", flexDirection: "column", padding: "22px 16px" }}>
         <div
           style={{
           display: "flex",
