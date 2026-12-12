@@ -60,9 +60,10 @@ price at all.
 """
 from decimal import Decimal
 
-from django.db.models import F, Sum
+from django.db.models import Count
 
 from .models import Part, PartUsage, StockAdjustment
+from .stock_alerts import AlertThresholds, needs_restock_q
 
 
 def stock_summary(organization):
@@ -87,17 +88,23 @@ def stock_summary(organization):
     reorder signals, so there's nothing to exclude.
 
     out_of_stock_count and low_stock_count, by contrast, are real
-    reorder signals — Sprint 7, Task 7.1's own guard, applied here to
-    match PartListView's ?low_stock=true filter exactly. A HARIAN
-    part (e.g. an expensive, on-demand sensor deliberately kept at
-    zero stock) must never surface as "needs reordering" in EITHER
-    place — this was a real, found gap: PartListView already had the
-    HARIAN exclusion, but this independent aggregate query did not,
-    which would have left the dashboard's own "Stok Habis" card
-    disagreeing with the parts list about the exact same part.
+    reorder signals: together they are exactly the parts PartListView's
+    ?low_stock=true returns, split by whether stock is at/below zero.
+    12 Dec 2026 — both now come from apps/inventory/stock_alerts.py, the
+    one rule shared with that filter and the Ringkasan card (the old
+    HARIAN exclusion is retired; NOT_STOCKED parts never count).
+
+    alert_level_counts (12 Dec 2026) — how many parts sit in each
+    stock-alert tier, for Pengaturan -> Peringatan Stok. Every tier is
+    present, 0 when empty.
     """
     parts = Part.objects.filter(organization=organization)
-    reorder_relevant = parts.exclude(reorder_cadence=Part.ReorderCadence.HARIAN)
+    needing_restock = parts.filter(
+        needs_restock_q(AlertThresholds.for_organization(organization))
+    )
+    alert_level_counts = {level: 0 for level in Part.StockAlertLevel.values}
+    for row in parts.values("stock_alert_level").annotate(n=Count("id")):
+        alert_level_counts[row["stock_alert_level"]] = row["n"]
 
     # Real per-row fallback (cost_price if set, else unit_price) via
     # a conditional expression — can't do this with a plain Sum(F()*F())
@@ -118,10 +125,9 @@ def stock_summary(organization):
             "Inventory (1301) di neraca saldo. Part yang belum pernah menerima GRN "
             "masih menggunakan harga jual sementara sampai GRN pertamanya tercatat."
         ),
-        "out_of_stock_count": reorder_relevant.filter(current_stock__lte=0).count(),
-        "low_stock_count": reorder_relevant.filter(
-            minimum_stock__gt=0, current_stock__gt=0, current_stock__lte=F("minimum_stock"),
-        ).count(),
+        "out_of_stock_count": needing_restock.filter(current_stock__lte=0).count(),
+        "low_stock_count": needing_restock.filter(current_stock__gt=0).count(),
+        "alert_level_counts": alert_level_counts,
     }
 
 

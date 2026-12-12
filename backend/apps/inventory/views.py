@@ -2,8 +2,9 @@
 # === backend/apps/inventory/views.py ===
 # =============================================================================
 from apps.core.views import TenantScopedAPIView
+from apps.organizations.models import Organization
 from apps.service.models import ServiceRecord
-from django.db.models import F, ProtectedError, Q
+from django.db.models import ProtectedError, Q
 from rest_framework import status
 from rest_framework.response import Response
 
@@ -12,26 +13,20 @@ from .models import Part, PartUsage, StockAdjustment, StockOpnameSession
 from .serializers import (PartFieldChangeSerializer, PartSerializer,
                           PartUsageSerializer, StockAdjustmentSerializer,
                           StockOpnameSessionSerializer)
+from .stock_alerts import (AlertThresholds, needs_restock_filter,
+                           parts_needing_restock)
 
 
 class PartListView(TenantScopedAPIView):
     """
     GET/POST /api/parts/
     ?search= filters by name or SKU.
-    ?low_stock=true — real per-part threshold, not a hardcoded
-    global rule. See Part.minimum_stock's own docstring for the full
-    reasoning behind this replacing the old flat "<=5 for everyone"
-    behavior.
-
-    Sprint 7, Task 7.1 — HARIAN parts (e.g. an expensive, on-demand
-    sensor deliberately kept at zero stock, bought same-day per job)
-    are excluded from this filter entirely, unconditionally — Made
-    and Chris's own confirmed design call: "Parts tagged as Harian
-    will never generate 'Low Stock' reorder warnings." Applied to
-    the WHOLE filter (not just the zero-stock half of it) so the
-    guarantee holds even if a HARIAN part is ever accidentally given
-    a non-zero minimum_stock — belt and suspenders, not just covering
-    today's expected case.
+    ?low_stock=true — the parts that need restocking ("Stok Perlu
+    Diisi"), by each part's stock_alert_level and its shop's own tier
+    numbers. 12 Dec 2026: the rule lives in apps/inventory/
+    stock_alerts.py, shared with stock_summary() and the Ringkasan card;
+    the old HARIAN exclusion is retired (a part that should never alert
+    is now stock_alert_level=NOT_STOCKED).
     """
     model = Part
 
@@ -40,23 +35,17 @@ class PartListView(TenantScopedAPIView):
         search = request.query_params.get("search")
         if search:
             parts = parts.filter(Q(name__icontains=search) | Q(sku__icontains=search))
+        # Each shop in this queryset (a super_admin can see several) with
+        # its own tier numbers, read once — not once per part.
+        organizations = Organization.objects.filter(
+            id__in=parts.order_by().values("organization_id")
+        )
         if request.query_params.get("low_stock") == "true":
-            # A part flags as low stock either because it's
-            # genuinely below ITS OWN configured threshold, or
-            # because it's completely out (0 or less) — the latter
-            # always surfaces regardless of whether anyone's set a
-            # threshold yet, since "zero" needs no configuration to
-            # be meaningful. minimum_stock=0 (the default for any
-            # part nobody's configured) deliberately never triggers
-            # the threshold half of this on its own.
-            #
-            # HARIAN parts are excluded from this filter entirely —
-            # see class docstring above.
-            parts = parts.exclude(reorder_cadence=Part.ReorderCadence.HARIAN).filter(
-                Q(current_stock__lte=0) |
-                Q(minimum_stock__gt=0, current_stock__lte=F("minimum_stock"))
-            )
-        serializer = PartSerializer(parts, many=True)
+            parts = parts.filter(needs_restock_filter(organizations))
+        context = {"alert_thresholds": {
+            org.id: AlertThresholds.for_organization(org) for org in organizations
+        }}
+        serializer = PartSerializer(parts, many=True, context=context)
         return Response({"success": True, "count": parts.count(), "results": serializer.data})
 
     def post(self, request):
@@ -253,6 +242,42 @@ class PartStockSummaryView(TenantScopedAPIView):
     def _resolve_org(self, request):
         membership = request.user.memberships.filter(is_active=True).first()
         return membership.organization if membership else None
+
+
+class PartRestockAlertsView(TenantScopedAPIView):
+    """
+    GET /api/parts/restock-alerts/ — 12 Dec 2026, the "Stok Perlu Diisi"
+    card on Ringkasan. Every part of the acting shop that needs
+    restocking, most urgent first: out of stock, then Mahal, Sedang,
+    Cepat Habis, Atur sendiri, then by name. The card shows the first
+    few and links to the full list (/api/parts/?low_stock=true, same
+    rule, same parts). `thresholds` echoes the shop's tier numbers so
+    the card can say "≤ 2" without a second request.
+    """
+    model = Part
+
+    def get(self, request):
+        org = self.get_organization()
+        if org is None:
+            return Response(
+                {"success": False, "message": "Anda belum tergabung dalam bengkel manapun."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        thresholds, parts = parts_needing_restock(org)
+        serializer = PartSerializer(
+            parts, many=True, context={"alert_thresholds": {org.id: thresholds}},
+        )
+        return Response({
+            "success": True,
+            "count": len(parts),
+            "out_of_stock_count": sum(1 for p in parts if p.current_stock <= 0),
+            "thresholds": {
+                "mahal": f"{thresholds.mahal:.2f}",
+                "sedang": f"{thresholds.sedang:.2f}",
+                "cepat_habis": f"{thresholds.cepat_habis:.2f}",
+            },
+            "results": serializer.data,
+        })
 
 
 class PartMovementHistoryView(TenantScopedAPIView):
