@@ -22,6 +22,7 @@ import {
   SupplierInvoice, supplierInvoicesApi,
 } from "@/lib/api/purchasing";
 import { AlertCircle, ArrowLeft, Loader2, RotateCcw, X } from "lucide-react";
+import FitmentChips from "@/components/inventory/FitmentChips";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
@@ -248,7 +249,24 @@ export default function GoodsReceivedNoteDetailPage() {
           <tbody>
             {grn.line_items.map((li) => (
               <tr key={li.id}>
-                <td>{li.part_name}</td>
+                {/* 12 Dec 2026 — what the part fits, read-only; change it on the part itself. */}
+                <td>
+                  <Link href={`/dashboard/inventory?edit=${li.part}`} style={{ fontWeight: 600, color: "var(--rust)" }}>
+                    {li.part_name}
+                  </Link>
+                  <div style={{ marginTop: 5 }}>
+                    {li.part_item_type === "FLUID" ? (
+                      <span style={{ fontSize: 12, color: "var(--steel)" }}>Fluida — cocok untuk semua kendaraan</span>
+                    ) : li.part_fitments?.length ? (
+                      <FitmentChips fitments={li.part_fitments} />
+                    ) : (
+                      <span style={{ fontSize: 12, color: "var(--hazard-ink)" }}>
+                        Kecocokan belum diisi ·{" "}
+                        <Link href={`/dashboard/inventory?edit=${li.part}`} style={{ color: "var(--rust)" }}>Atur kecocokan →</Link>
+                      </span>
+                    )}
+                  </div>
+                </td>
                 <td className="mono">{li.quantity}</td>
                 <td className="mono">{formatRupiah(li.unit_cost)}</td>
                 <td className="mono" style={{ textAlign: "right" }}>{formatRupiah(li.subtotal)}</td>
@@ -259,6 +277,9 @@ export default function GoodsReceivedNoteDetailPage() {
         <div style={{ display: "flex", justifyContent: "flex-end", padding: "12px 0 0", fontSize: 14, fontWeight: 700 }}>
           Total: <span className="mono" style={{ marginLeft: 8 }}>{formatRupiah(grn.total_cost)}</span>
         </div>
+        <p style={{ fontSize: 12, color: "var(--steel)", marginTop: 8 }}>
+          Kecocokan kendaraan hanya ditampilkan di sini — klik nama part untuk mengubahnya di Spare Parts.
+        </p>
       </div>
 
       <div className="card">

@@ -42,9 +42,15 @@ import {
   AlertTriangle, ClipboardList, Clock, History, Loader2, Package, Pencil, Plus, X,
 } from "lucide-react";
 import RupiahInput, { toRupiahValue } from "@/components/form/RupiahInput";
+import FitmentChips from "@/components/inventory/FitmentChips";
+import FitmentEditor from "@/components/inventory/FitmentEditor";
+import { vehicleCatalogApi, VehicleCatalog } from "@/lib/api/service";
+import {
+  draftProblem, draftsFrom, draftsToInput, FitmentDraft, fitmentChanged,
+} from "@/lib/fitment";
 import ServiceItemsPanel from "@/components/service/ServiceItemsPanel";
 import { useRouter, useSearchParams } from "next/navigation";
-import { FormEvent, Suspense, useEffect, useMemo, useState } from "react";
+import { FormEvent, Suspense, useEffect, useMemo, useRef, useState } from "react";
 
 function toNumber(value: string): number {
   const n = parseFloat(value);
@@ -62,11 +68,6 @@ function formatRupiah(value: string | number): string {
 const ITEM_TYPE_LABELS: Record<ItemType, string> = {
   SPARE_PART: "Spare Part",
   FLUID: "Fluida",
-};
-
-const VEHICLE_BRAND_LABELS: Record<Exclude<VehicleBrand, "">, string> = {
-  TOYOTA: "Toyota", HONDA: "Honda", DAIHATSU: "Daihatsu",
-  SUZUKI: "Suzuki", MITSUBISHI: "Mitsubishi",
 };
 
 const FLUID_BRAND_LABELS: Record<Exclude<FluidBrand, "">, string> = {
@@ -313,6 +314,28 @@ function PartFormModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // 12 Dec 2026 — "Cocok untuk kendaraan": the single Merk Kendaraan select
+  // became FitmentEditor (brand -> model -> years, many rows), saved right
+  // after the part itself. savedPart is the part as the
+  // server last returned it: if the part saves but its fitment does not, a
+  // second "Simpan" updates that part instead of creating a duplicate.
+  const [savedPart, setSavedPart] = useState<Part | null>(editingPart ?? null);
+  const [fitments, setFitments] = useState<FitmentDraft[]>(() => draftsFrom(editingPart?.fitments));
+  const [catalog, setCatalog] = useState<VehicleCatalog | null>(null);
+  const [catalogFailed, setCatalogFailed] = useState(false);
+  const [showFitmentProblems, setShowFitmentProblems] = useState(false);
+  const hasLegacyFitment = (editingPart?.fitments ?? []).some((f) => f.legacy);
+
+  const loadCatalog = async () => {
+    try {
+      setCatalog(await vehicleCatalogApi.get());
+      setCatalogFailed(false);
+    } catch {
+      setCatalogFailed(true);
+    }
+  };
+  useEffect(() => { loadCatalog(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const handleItemTypeChange = (value: ItemType) => {
     setForm((prev) => ({
       ...prev,
@@ -325,7 +348,16 @@ function PartFormModal({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    const isSparePart = form.item_type === "SPARE_PART";
+    const earliest = catalog?.earliest_year ?? 1950;
+    const latest = catalog?.latest_year ?? new Date().getFullYear() + 1;
+    if (isSparePart && fitments.some((d) => draftProblem(d, earliest, latest) !== null)) {
+      setShowFitmentProblems(true);
+      setError("Periksa baris Cocok untuk Kendaraan.");
+      return;
+    }
     setSaving(true); setError(null);
+    let part: Part;
     try {
       const payload = {
         name: form.name, sku: form.sku, unit: form.unit,
@@ -338,16 +370,32 @@ function PartFormModal({
         viscosity_grade: form.viscosity_grade,
         reorder_cadence: form.reorder_cadence,
       };
-      const part = isEdit
-        ? await partsApi.update(editingPart!.id, payload)
+      part = savedPart
+        ? await partsApi.update(savedPart.id, payload)
         : await partsApi.create(payload);
-      onSaved(part);
-      onClose();
+      setSavedPart(part);
     } catch {
       setError(isEdit ? "Gagal menyimpan perubahan part." : "Gagal menyimpan part.");
-    } finally {
       setSaving(false);
+      return;
     }
+    // Fitment second, only when it changed: the part is safe either way.
+    if (isSparePart && fitmentChanged(fitments, part.fitments)) {
+      try {
+        part = await partsApi.setFitments(part.id, draftsToInput(fitments));
+        setSavedPart(part);
+      } catch (err) {
+        const messages = (err as { response?: { data?: { errors?: { fitments?: string[] } } } })
+          ?.response?.data?.errors?.fitments;
+        onSaved(part);
+        setError(`Part tersimpan, tetapi kecocokan kendaraan belum: ${messages?.join(" ") || "coba simpan lagi."}`);
+        setSaving(false);
+        return;
+      }
+    }
+    setSaving(false);
+    onSaved(part);
+    onClose();
   };
 
   // 24 Aug 2026 — real, read-only context shown right next to where
@@ -429,15 +477,21 @@ function PartFormModal({
           </div>
 
           {form.item_type === "SPARE_PART" ? (
-            <div style={{ marginBottom: 14 }}>
-              <label className="label">Merk Kendaraan <span style={{ textTransform: "none", fontWeight: 400 }}>(opsional)</span></label>
-              <select className="input" value={form.vehicle_brand} onChange={(e) => setForm({ ...form, vehicle_brand: e.target.value as VehicleBrand })}>
-                <option value="">Belum dipilih</option>
-                {(Object.keys(VEHICLE_BRAND_LABELS) as Exclude<VehicleBrand, "">[]).map((key) => (
-                  <option key={key} value={key}>{VEHICLE_BRAND_LABELS[key]}</option>
-                ))}
-              </select>
-            </div>
+            catalogFailed ? (
+              <div style={{ fontSize: 12.5, color: "var(--danger)", marginBottom: 14 }}>
+                Daftar kendaraan gagal dimuat — kecocokan tidak bisa diubah sekarang.{" "}
+                <button type="button" className="btn-ghost" onClick={loadCatalog} style={{ fontSize: 12, padding: "2px 8px" }}>Coba lagi</button>
+              </div>
+            ) : (
+              <FitmentEditor
+                drafts={fitments}
+                onChange={setFitments}
+                catalog={catalog}
+                onCatalogRefresh={loadCatalog}
+                showProblems={showFitmentProblems}
+                hasLegacy={hasLegacyFitment}
+              />
+            )
           ) : (
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 14 }}>
               <div>
@@ -718,8 +772,10 @@ function CategoryCell({ part }: { part: Part }) {
     if (!brand && !grade) return <span style={{ color: "var(--steel-lt)" }}>—</span>;
     return <span>{[brand, grade].filter(Boolean).join(" • ")}</span>;
   }
-  const brand = part.vehicle_brand ? VEHICLE_BRAND_LABELS[part.vehicle_brand] : null;
-  return brand ? <span>{brand}</span> : <span style={{ color: "var(--steel-lt)" }}>—</span>;
+  // 12 Dec 2026 — spare parts show what they fit (first two, then "+N").
+  return part.fitments?.length
+    ? <FitmentChips fitments={part.fitments} max={2} />
+    : <span style={{ color: "var(--steel-lt)" }}>—</span>;
 }
 
 // ── Page shell ─────────────────────────────────────────────────────
@@ -757,6 +813,18 @@ function PartsTab({ onCountChange }: { onCountChange?: (count: number) => void }
   };
 
   useEffect(() => { loadAll(); }, []);
+
+  // 12 Dec 2026 — ?edit=<part id> (from Penerimaan Barang's "Atur
+  // kecocokan") opens that part's form once the list has loaded.
+  const editParamHandled = useRef(false);
+  useEffect(() => {
+    if (editParamHandled.current || loading) return;
+    const editId = searchParams.get("edit");
+    if (!editId) return;
+    editParamHandled.current = true;
+    const target = parts.find((p) => p.id === editId);
+    if (target) setEditingPart(target);
+  }, [loading, parts]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { partsApi.stockSummary().then(setSummary); }, []);
 
   const visibleParts = useMemo(() => {
@@ -908,7 +976,11 @@ function PartsTab({ onCountChange }: { onCountChange?: (count: number) => void }
       {showForm && (
         <PartFormModal
           onClose={() => setShowForm(false)}
-          onSaved={(p) => { setParts((prev) => [p, ...prev]); refreshSummary(); }}
+          onSaved={(p) => {
+            // Upsert: a part whose fitment failed is reported once, then again after a retry.
+            setParts((prev) => (prev.some((x) => x.id === p.id) ? prev.map((x) => (x.id === p.id ? p : x)) : [p, ...prev]));
+            refreshSummary();
+          }}
         />
       )}
       {editingPart && (

@@ -2,6 +2,7 @@
 // === frontend/lib/api/purchasing.ts ===
 // =============================================================================
 import api from "@/lib/api";
+import type { ItemType, PartFitment } from "@/lib/api/service";
 
 export interface Supplier {
   id: string;
@@ -68,6 +69,10 @@ export interface GoodsReceivedNoteLineItem {
   unit_cost: string;
   subtotal: string;
   created_at: string;
+  // 12 Dec 2026 — the received part's CURRENT fitment, shown read-only with
+  // a link to the part (not frozen with the GRN: it describes the part).
+  part_item_type: ItemType;
+  part_fitments: PartFitment[];
 }
 
 export interface GoodsReceivedNote {

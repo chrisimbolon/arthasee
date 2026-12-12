@@ -102,6 +102,42 @@ export type ReorderCadence = "HARIAN" | "MINGGUAN" | "BULANAN" | "TIGA_BULANAN" 
 // Labels and colours: lib/stockAlerts.ts.
 export type StockAlertLevel = "MAHAL" | "SEDANG" | "CEPAT_HABIS" | "CUSTOM" | "NOT_STOCKED";
 
+// 12 Dec 2026 — "Cocok untuk kendaraan" (part fitment). One row as the API
+// shows it (apps/inventory/fitment.py, effective_fitments). model "" = every
+// model of the brand; a null year = open-ended. legacy=true (id null) is the
+// old single Merk Kendaraan standing in until the part's fitment is saved.
+export interface PartFitment {
+  id:          string | null;
+  brand:       string;
+  brand_label: string;
+  model:       string;
+  year_from:   number | null;
+  year_to:     number | null;
+  label:       string;   // "Toyota Avanza 2012–2021"
+  legacy:      boolean;
+}
+
+// What PUT /api/parts/<id>/fitments/ takes: the part's complete new list.
+export interface PartFitmentInput {
+  brand:     string;
+  model:     string;
+  year_from: number | null;
+  year_to:   number | null;
+}
+
+// GET /api/vehicle-catalog/ — shared brands/models plus this shop's own.
+export interface VehicleCatalogBrand {
+  code:        string;
+  label:       string;
+  models:      string[];
+  shop_models: string[];
+}
+export interface VehicleCatalog {
+  brands:        VehicleCatalogBrand[];
+  earliest_year: number;
+  latest_year:   number;
+}
+
 export interface Part {
   id:            string;
   name:          string;
@@ -134,6 +170,9 @@ export interface Part {
   fluid_brand:     FluidBrand;
   viscosity_grade: ViscosityGrade;
   reorder_cadence: ReorderCadence;
+  // 12 Dec 2026 — what this part fits, read-only; written via
+  // partsApi.setFitments(). Always [] for a Fluida.
+  fitments: PartFitment[];
   created_at:    string;
   updated_at:    string;
 }
@@ -409,6 +448,11 @@ export const partsApi = {
     const { data } = await api.get("/api/parts/stock-summary/");
     return data;
   },
+  // 12 Dec 2026 — replaces ALL of a part's fitment rows ([] clears them).
+  async setFitments(id: string, fitments: PartFitmentInput[]): Promise<Part> {
+    const { data } = await api.put(`/api/parts/${id}/fitments/`, { fitments });
+    return data.part;
+  },
   // 12 Dec 2026 — "Stok Perlu Diisi" on Ringkasan.
   async restockAlerts(): Promise<RestockAlerts> {
     const { data } = await api.get("/api/parts/restock-alerts/");
@@ -575,5 +619,19 @@ export const serviceItemsApi = {
   async history(id: string): Promise<ServiceItemChange[]> {
     const { data } = await api.get(`/api/service-items/${id}/history/`);
     return data.changes;
+  },
+};
+
+// 12 Dec 2026 — the brand/model list for "Cocok untuk kendaraan".
+export const vehicleCatalogApi = {
+  async get(): Promise<VehicleCatalog> {
+    const { data } = await api.get("/api/vehicle-catalog/");
+    return { brands: data.brands, earliest_year: data.earliest_year, latest_year: data.latest_year };
+  },
+  // "+ Model baru": adds a model for this shop (or returns the existing
+  // spelling if it is already listed). Returns the stored name.
+  async addModel(brand: string, name: string): Promise<{ name: string; created: boolean }> {
+    const { data } = await api.post("/api/vehicle-catalog/models/", { brand, name });
+    return { name: data.name, created: data.created };
   },
 };
