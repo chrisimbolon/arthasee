@@ -213,6 +213,11 @@ class Part(TenantScopedModel):
         verbose_name="Jenis Item",
         help_text="Spare Part (spesifik per merk kendaraan) atau Fluida (universal lintas merk kendaraan).",
     )
+    # 12 Dec 2026 — LEGACY. Superseded by PartFitment rows ("Cocok untuk
+    # kendaraan", bottom of this file). Kept so nothing is lost: a part with
+    # no fitment rows shows this brand as one brand-wide row, and the first
+    # fitment save converts it and clears this field (apps/inventory/
+    # fitment.py). The part form no longer edits it directly.
     vehicle_brand = models.CharField(
         max_length=30, choices=VehicleBrand.choices, blank=True, default="",
         verbose_name="Merk Kendaraan",
@@ -844,3 +849,85 @@ class StockOpnameLineItem(TenantScopedModel):
             raise ValueError("Sesi Stock Opname ini sudah diselesaikan — hasil hitung tidak bisa diubah.")
         self.physical_count = physical_count
         self.save(update_fields=["physical_count", "updated_at"])
+
+
+# =============================================================================
+# 12 Dec 2026 — part fitment ("Cocok untuk kendaraan"), from Pak Made's notes:
+# brand -> model (Yaris, Avanza, Rush, Innova...) -> production years, set
+# when adding a part and shown when receiving it through a PO. The brand and
+# model list is apps/inventory/vehicle_catalog.py; the rules for reading and
+# writing fitment are apps/inventory/fitment.py.
+# =============================================================================
+
+class VehicleModel(TenantScopedModel):
+    """
+    A model one shop added because the shared list (vehicle_catalog.MODELS)
+    does not have it yet — "+ Model baru" in the part form. Shown next to the
+    shared models, for this shop only. `brand` is a vehicle_catalog.BRANDS
+    code; no `choices=` so the brand list can grow without a migration.
+    """
+    id    = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    brand = models.CharField(max_length=30, verbose_name="Merek")
+    name  = models.CharField(max_length=60, verbose_name="Model")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name        = "Model Kendaraan (bengkel)"
+        verbose_name_plural  = "Model Kendaraan (bengkel)"
+        ordering             = ["brand", "name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "brand", "name"],
+                name="vehiclemodel_unique_per_shop_brand_name",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.brand} {self.name}"
+
+
+class PartFitment(TenantScopedModel):
+    """
+    One "Cocok untuk kendaraan" row of a spare part: a brand, optionally one
+    model of it ("" = every model of the brand), optionally a production-
+    year range (either end may be open: "2018–" = 2018 onwards). A part can
+    have many rows (one kanvas rem fits Avanza, Rush and Xenia). Fluids have
+    none — they fit every car.
+
+    Rows are written only through fitment.replace_fitments(), which checks
+    brand/model/years, removes duplicates, and records the change in
+    Riwayat Perubahan, all in one transaction.
+    """
+    id    = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    part  = models.ForeignKey(
+        Part, on_delete=models.CASCADE, related_name="fitments", verbose_name="Part",
+    )
+    brand = models.CharField(max_length=30, verbose_name="Merek")
+    model = models.CharField(
+        max_length=60, blank=True, default="", verbose_name="Model",
+        help_text="Kosong berarti cocok untuk semua model merek ini.",
+    )
+    year_from = models.PositiveSmallIntegerField(null=True, blank=True, verbose_name="Tahun Dari")
+    year_to   = models.PositiveSmallIntegerField(null=True, blank=True, verbose_name="Tahun Sampai")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name        = "Kecocokan Part"
+        verbose_name_plural  = "Kecocokan Part"
+        ordering             = ["brand", "model", "year_from", "year_to"]
+        constraints = [
+            models.CheckConstraint(
+                check=(
+                    models.Q(year_from__isnull=True)
+                    | models.Q(year_to__isnull=True)
+                    | models.Q(year_from__lte=models.F("year_to"))
+                ),
+                name="partfitment_year_from_not_after_year_to",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.part.name} — {self.brand} {self.model or '(semua model)'}"
+
+    def _resolve_organization(self):
+        return self.part.organization
