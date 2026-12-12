@@ -2,7 +2,8 @@ from apps.purchasing.views import SupplierPartCodeListCreateView
 from django.urls import path
 
 from .views import (PartDetailView, PartHistoryView, PartListView,
-                    PartMovementHistoryView, PartStockSummaryView,
+                    PartMovementHistoryView, PartRestockAlertsView,
+                    PartStockSummaryView,
                     PartUsageListView, StockAdjustmentListView,
                     StockOpnameSessionCompleteView,
                     StockOpnameSessionDetailView, StockOpnameSessionListView)
@@ -15,6 +16,8 @@ urlpatterns = [
     # the next url() automatically either way. Worth being precise
     # about that rather than asserting a risk that isn't real.
     path("parts/stock-summary/", PartStockSummaryView.as_view(), name="part-stock-summary"),
+    # 12 Dec 2026 — "Stok Perlu Diisi" on Ringkasan.
+    path("parts/restock-alerts/", PartRestockAlertsView.as_view(), name="part-restock-alerts"),
 
     path("parts/",              PartListView.as_view(),   name="part-list"),
     path("parts/<uuid:pk>/",    PartDetailView.as_view(), name="part-detail"),
