@@ -3,8 +3,10 @@
 # =============================================================================
 import re
 import uuid
+from decimal import Decimal
 
 from django.conf import settings
+from django.core.validators import MinValueValidator
 from django.db import models
 
 
@@ -92,6 +94,33 @@ class Organization(models.Model):
         upload_to="organization_logos/%Y/%m/", null=True, blank=True,
         verbose_name="Logo Bengkel",
         help_text="Ditampilkan di Pengaturan Bengkel dan pada invoice PDF.",
+    )
+    # 12 Dec 2026 — Pengaturan -> Peringatan Stok. The number for each
+    # stock-alert tier (Part.StockAlertLevel): a part in that tier shows
+    # under "Stok Perlu Diisi" on Ringkasan when its stock is at or below
+    # it. Defaults are Made's own numbers from his notes (Alternator at 0;
+    # kanvas rem, master rem, wiper at 2; oli, filter oli, coolant, lampu
+    # at 5). Decimal, like Part.current_stock — oli is counted in liters.
+    # Same "owner-configurable rule sitting on Organization" precedent as
+    # daily_appointment_capacity above. Read by apps/inventory/
+    # stock_alerts.py.
+    stock_alert_mahal = models.DecimalField(
+        max_digits=10, decimal_places=2, default=Decimal("0"),
+        validators=[MinValueValidator(Decimal("0"))],
+        verbose_name="Batas Peringatan — Mahal",
+        help_text="Part bertingkat Mahal muncul di Stok Perlu Diisi saat stok ≤ angka ini.",
+    )
+    stock_alert_sedang = models.DecimalField(
+        max_digits=10, decimal_places=2, default=Decimal("2"),
+        validators=[MinValueValidator(Decimal("0"))],
+        verbose_name="Batas Peringatan — Sedang",
+        help_text="Part bertingkat Sedang muncul di Stok Perlu Diisi saat stok ≤ angka ini.",
+    )
+    stock_alert_cepat_habis = models.DecimalField(
+        max_digits=10, decimal_places=2, default=Decimal("5"),
+        validators=[MinValueValidator(Decimal("0"))],
+        verbose_name="Batas Peringatan — Cepat Habis",
+        help_text="Part bertingkat Cepat Habis muncul di Stok Perlu Diisi saat stok ≤ angka ini.",
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
