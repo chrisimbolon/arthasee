@@ -6,6 +6,7 @@ from rest_framework import serializers
 
 from .models import (Part, PartFieldChange, PartUsage, StockAdjustment,
                      StockOpnameLineItem, StockOpnameSession)
+from .stock_alerts import AlertThresholds, alert_threshold
 
 
 def _user_org_ids(request):
@@ -23,10 +24,20 @@ def _user_org_ids(request):
 
 
 class PartSerializer(serializers.ModelSerializer):
+    # 12 Dec 2026 — "Stok Perlu Diisi". alert_threshold is the stock level
+    # at or below which this part alerts ("2.00"), or null when it never
+    # does (Tidak distok). Read-only and worked out by apps/inventory/
+    # stock_alerts.py, the one place the rule lives, so the parts list can
+    # mark "Habis"/"Menipis" without copying the rule into the frontend.
+    # Views that serialize many parts pass context["alert_thresholds"]
+    # ({organization_id: AlertThresholds}) to avoid one lookup per part.
+    alert_threshold = serializers.SerializerMethodField()
+
     class Meta:
         model  = Part
         fields = [
             "id", "name", "sku", "unit", "current_stock", "unit_price", "cost_price", "minimum_stock",
+            "stock_alert_level", "alert_threshold",
             "item_type", "vehicle_brand", "fluid_brand", "viscosity_grade", "reorder_cadence",
             "created_at", "updated_at",
         ]
@@ -46,6 +57,22 @@ class PartSerializer(serializers.ModelSerializer):
         # minimum_stock and the Sprint 7 taxonomy fields are also
         # writable, same treatment as unit_price.
         read_only_fields = ["id", "current_stock", "cost_price", "created_at", "updated_at"]
+
+    def get_alert_threshold(self, part):
+        cache = self.context.setdefault("alert_thresholds", {})
+        thresholds = cache.get(part.organization_id)
+        if thresholds is None:
+            thresholds = AlertThresholds.for_organization(part.organization)
+            cache[part.organization_id] = thresholds
+        value = alert_threshold(part, thresholds)
+        return None if value is None else f"{value:.2f}"
+
+    def validate_minimum_stock(self, value):
+        # 12 Dec 2026 — a negative "Stok Min" never meant anything; the
+        # alert rule already treats it as 0, so refuse it at the door.
+        if value is not None and value < 0:
+            raise serializers.ValidationError("Stok minimum tidak boleh negatif.")
+        return value
 
     def validate(self, data):
         """
