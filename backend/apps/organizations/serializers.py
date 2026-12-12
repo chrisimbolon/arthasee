@@ -28,6 +28,8 @@ class OrganizationSerializer(serializers.ModelSerializer):
             # endpoint (views.py), never this JSON serializer, since a
             # real file doesn't mix with the rest of a plain PATCH body.
             "logo",
+            # 12 Dec 2026 — Pengaturan -> Peringatan Stok.
+            "stock_alert_mahal", "stock_alert_sedang", "stock_alert_cepat_habis",
         ]
         read_only_fields = ["id", "onboarding_completed", "created_at", "logo"]
 
@@ -52,7 +54,12 @@ class OrganizationSettingsUpdateSerializer(serializers.ModelSerializer):
         # invoice_code. onboarding_completed deliberately NOT here —
         # that flag only ever moves via OnboardingCompleteSerializer
         # below, never a generic settings edit.
-        fields = ["name", "invoice_code", "phone", "address", "requires_sequential_period_closing"]
+        # stock_alert_* added 12 Dec 2026 (Pengaturan -> Peringatan Stok);
+        # the model's MinValueValidator(0) rejects a negative number here.
+        fields = [
+            "name", "invoice_code", "phone", "address", "requires_sequential_period_closing",
+            "stock_alert_mahal", "stock_alert_sedang", "stock_alert_cepat_habis",
+        ]
 
     def validate_invoice_code(self, value):
         # Blank is explicitly allowed here — an owner clearing the
