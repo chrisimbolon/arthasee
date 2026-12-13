@@ -50,8 +50,9 @@ export interface WorkOrderMaterialLine {
   created_at:         string;
 }
 
-// A real, lightweight roster entry — deliberately NOT a login-
-// capable user (mechanics still never log into the system at all).
+// A real, lightweight roster entry — not a login-capable user itself
+// (13 Dec 2026: a mechanic MAY get an optional phone + PIN login, see
+// MechanicLogin below — a separate identity, never an owner account).
 // Exists purely so a dashboard can honestly count "how many
 // mechanics are currently working" against a real total, rather
 // than a fabricated stat — Made's own words: "kenapa mechanic hanya
@@ -66,6 +67,29 @@ export interface Mechanic {
   // adjustable per mechanic, not a hardcoded constant.
   monthly_target: string;
   created_at: string;
+  // 13 Dec 2026 — the mechanic's phone + PIN login; null = never set up.
+  login: MechanicLogin | null;
+}
+
+// 13 Dec 2026 — read-only here; changed through mechanicsApi's
+// activateLogin / resetPin / deactivateLogin. Never contains the PIN.
+export interface MechanicLogin {
+  phone:         string;          // "6281234567890"
+  phone_display: string;          // "0812-3456-7890"
+  email:         string;
+  is_active:     boolean;
+  is_locked:     boolean;         // 5 wrong PINs -> locked 15 minutes
+  locked_until:  string | null;
+  last_login_at: string | null;
+  pin_sent_at:   string | null;
+}
+
+export interface MechanicPinResult {
+  mechanic:   Mechanic;
+  email_sent: boolean;
+  message:    string;
+  // Local development only (backend DEBUG + no email provider).
+  dev_pin?:   string;
 }
 
 // Made's own request: a custom, per-repair breakdown of heavy jobs
@@ -325,6 +349,20 @@ export const mechanicsApi = {
   // docstring in the backend for why a hard delete is never exposed.
   async update(id: string, payload: { name?: string; is_active?: boolean; monthly_target?: number | string }): Promise<Mechanic> {
     const { data } = await api.put(`/api/mechanics/${id}/`, payload);
+    return data.mechanic;
+  },
+  // 13 Dec 2026 — mechanic phone + PIN login. Turning it on (or
+  // changing the phone/email) always emails a NEW PIN to the mechanic.
+  async activateLogin(id: string, phone: string, email: string): Promise<MechanicPinResult> {
+    const { data } = await api.post(`/api/mechanics/${id}/login/`, { phone, email });
+    return data;
+  },
+  async resetPin(id: string): Promise<MechanicPinResult> {
+    const { data } = await api.post(`/api/mechanics/${id}/login/reset-pin/`);
+    return data;
+  },
+  async deactivateLogin(id: string): Promise<Mechanic> {
+    const { data } = await api.delete(`/api/mechanics/${id}/login/`);
     return data.mechanic;
   },
 };

@@ -95,6 +95,11 @@ export default function LoginPage() {
         <p style={{ textAlign: "center", fontSize: 13, color: "var(--steel)", marginTop: 10 }}>
           Anda pelanggan bengkel? <Link href="/customer/login" style={{ color: "var(--rust)", fontWeight: 600 }}>Masuk di sini →</Link>
         </p>
+        {/* 13 Dec 2026 — same idea for mechanics: their phone + PIN
+            login lives at /mekanik/login, a separate identity. */}
+        <p style={{ textAlign: "center", fontSize: 13, color: "var(--steel)", marginTop: 6 }}>
+          Anda mekanik? <Link href="/mekanik/login" style={{ color: "var(--rust)", fontWeight: 600 }}>Masuk dengan No. HP →</Link>
+        </p>
       </div>
     </div>
   );

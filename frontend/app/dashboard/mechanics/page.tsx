@@ -4,11 +4,16 @@
 // Made's own 28 Jul Owner Dashboard requirement — a real roster so
 // "mechanic headcount" stops being a fabricated number (the exact
 // gap Made himself flagged in Sansan's mockup: "kenapa mechanic
-// hanya 3 yg kerja? 3 dari 6"). Deliberately NOT login-capable — mechanics still never log into the system at all.
+// hanya 3 yg kerja? 3 dari 6"). 13 Dec 2026: a mechanic can now also
+// get an optional phone + PIN login ("Akun login" column) for their own
+// small dashboard at /mekanik — a separate identity, never an owner
+// account; the PIN goes to the mechanic's email, never to this page.
 // =============================================================================
+import MechanicLoginModal, { mechanicLoginApiMessage } from "@/components/mechanics/MechanicLoginModal";
 import {
-  Mechanic, MechanicMonthlyProgressRow, mechanicProgressApi, mechanicsApi,
+  Mechanic, MechanicMonthlyProgressRow, MechanicPinResult, mechanicProgressApi, mechanicsApi,
 } from "@/lib/api/workorders";
+import { lastSeenLabel, lockedLabel } from "@/lib/mechanicDashboard";
 import { Check, Loader2, Pencil, Plus, Wrench, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -104,6 +109,47 @@ function TargetProgressBar({ row }: { row: MechanicMonthlyProgressRow }) {
 // senior vs. junior mechanic's own target later without a code
 // change. Same simple inline-edit pattern as the existing
 // toggleActive button below, not a separate modal for one field.
+// 13 Dec 2026 — the "Akun login" cell: phone, last login / lock state,
+// and the two quiet actions (change phone/email, turn the login off).
+function LoginCell({
+  mechanic, busy, onEdit, onDeactivate,
+}: {
+  mechanic: Mechanic; busy: boolean; onEdit: () => void; onDeactivate: () => void;
+}) {
+  const login = mechanic.login;
+  if (!login) return <span style={{ fontSize: 12.5, color: "var(--steel)" }}>Belum ada akun</span>;
+  if (!login.is_active) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+        <span style={{ fontSize: 12.5, color: "var(--steel)" }}>Login dimatikan</span>
+        <span className="mono" style={{ fontSize: 12, color: "var(--steel-lt)" }}>{login.phone_display}</span>
+      </div>
+    );
+  }
+  const linkStyle: React.CSSProperties = {
+    background: "none", border: 0, padding: 0, font: "inherit", fontSize: 12, color: "var(--rust-dark)",
+    cursor: "pointer", textDecoration: "underline", textUnderlineOffset: 2,
+  };
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+      <span className="mono" style={{ fontSize: 13 }}>{login.phone_display}</span>
+      {login.is_locked ? (
+        <span style={{ fontSize: 12, color: "var(--danger)" }}>{lockedLabel(login.locked_until)}</span>
+      ) : (
+        <span style={{ fontSize: 12, color: login.last_login_at ? "var(--workshop)" : "var(--steel)" }}>
+          {lastSeenLabel(login.last_login_at)}
+        </span>
+      )}
+      {mechanic.is_active && (
+        <span style={{ display: "flex", gap: 10, marginTop: 2 }}>
+          <button type="button" style={linkStyle} onClick={onEdit} disabled={busy}>Ubah</button>
+          <button type="button" style={linkStyle} onClick={onDeactivate} disabled={busy}>Matikan login</button>
+        </span>
+      )}
+    </div>
+  );
+}
+
 function EditableTarget({ mechanic, onUpdated }: { mechanic: Mechanic; onUpdated: (m: Mechanic) => void }) {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(mechanic.monthly_target);
@@ -162,6 +208,9 @@ export default function MechanicsPage() {
   // Keyed by mechanic_id for O(1) lookup per table row below.
   const [progress, setProgress] = useState<Record<string, MechanicMonthlyProgressRow>>({});
   const [progressMonth, setProgressMonth] = useState<{ year: number; month: number } | null>(null);
+  // 13 Dec 2026 — mechanic logins.
+  const [loginFor, setLoginFor] = useState<Mechanic | null>(null);
+  const [notice, setNotice] = useState<{ ok: boolean; text: string; devPin?: string } | null>(null);
 
   const load = () => {
     mechanicsApi.list().then(setMechanics).finally(() => setLoading(false));
@@ -176,8 +225,46 @@ export default function MechanicsPage() {
   useEffect(() => { load(); }, []);
 
   const activeCount = mechanics.filter((m) => m.is_active).length;
+  const loginCount = mechanics.filter((m) => m.is_active && m.login?.is_active).length;
+
+  const replaceMechanic = (updated: Mechanic) =>
+    setMechanics((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+
+  const showPinResult = (result: MechanicPinResult) => {
+    replaceMechanic(result.mechanic);
+    setNotice({ ok: result.email_sent, text: result.message, devPin: result.dev_pin });
+  };
+
+  const resetPin = async (mechanic: Mechanic) => {
+    if (!window.confirm(`Kirim PIN baru ke ${mechanic.login?.email}? PIN lama ${mechanic.name} langsung tidak berlaku.`)) return;
+    setBusyId(mechanic.id); setError(null); setNotice(null);
+    try {
+      showPinResult(await mechanicsApi.resetPin(mechanic.id));
+    } catch (err) {
+      setError(mechanicLoginApiMessage(err, "Gagal mengirim PIN baru."));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const deactivateLogin = async (mechanic: Mechanic) => {
+    if (!window.confirm(`Matikan login ${mechanic.name}? Ia langsung keluar dari semua HP.`)) return;
+    setBusyId(mechanic.id); setError(null); setNotice(null);
+    try {
+      replaceMechanic(await mechanicsApi.deactivateLogin(mechanic.id));
+      setNotice({ ok: true, text: `Login ${mechanic.name} dimatikan.` });
+    } catch (err) {
+      setError(mechanicLoginApiMessage(err, "Gagal mematikan login."));
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const toggleActive = async (mechanic: Mechanic) => {
+    // Deactivating a mechanic also turns their phone login off (backend
+    // MechanicDetailView.put) — say so before it happens.
+    if (mechanic.is_active && mechanic.login?.is_active
+        && !window.confirm(`Nonaktifkan ${mechanic.name}? Login HP-nya juga dimatikan.`)) return;
     setBusyId(mechanic.id); setError(null);
     try {
       const updated = await mechanicsApi.update(mechanic.id, { is_active: !mechanic.is_active });
@@ -195,17 +282,36 @@ export default function MechanicsPage() {
         <div>
           <h1 className="display" style={{ fontSize: 30, marginBottom: 4, textTransform: "none" }}>Mekanik</h1>
           <p style={{ color: "var(--steel)", fontSize: 14 }}>
-            {activeCount} mekanik aktif · {mechanics.length} total tercatat
+            {activeCount} mekanik aktif · {mechanics.length} total tercatat · {loginCount} punya akun login
             {progressMonth && ` · Progres ${MONTH_NAMES_ID[progressMonth.month - 1]} ${progressMonth.year}`}
           </p>
         </div>
         <button className="btn-rust" onClick={() => setShowAdd(true)}><Plus size={16} /> Tambah Mekanik</button>
       </div>
 
-      <p style={{ fontSize: 13, color: "var(--steel)", marginBottom: 18, maxWidth: 560 }}>
-        Mekanik tidak memiliki akun login — daftar ini hanya untuk mencatat siapa mengerjakan tahap apa,
-        dan memberi angka pasti pada Ringkasan (bukan perkiraan).
+      <p style={{ fontSize: 13, color: "var(--steel)", marginBottom: 18, maxWidth: 720, lineHeight: 1.55 }}>
+        Mekanik dengan akun login bisa masuk dari HP-nya sendiri (No. HP + PIN) di <span className="mono">/mekanik</span> untuk
+        melihat target &amp; progresnya sendiri dan WO yang ditugaskan kepadanya. Mereka tidak melihat harga, data pelanggan,
+        akuntansi, atau mekanik lain. PIN dikirim ke email mekanik — tidak pernah ditampilkan di sini.
       </p>
+
+      {notice && (
+        <div role="status" style={{
+          background: notice.ok ? "var(--workshop-lt)" : "var(--hazard-light)",
+          color: notice.ok ? "var(--workshop)" : "var(--hazard-ink)",
+          padding: "9px 12px", borderRadius: 5, fontSize: 13, marginBottom: 18,
+          display: "flex", gap: 12, alignItems: "flex-start", justifyContent: "space-between",
+        }}>
+          <span>
+            {notice.text}
+            {notice.devPin && (
+              <> <strong>Mode pengembangan</strong> (email belum aktif) — PIN: <span className="mono">{notice.devPin}</span></>
+            )}
+          </span>
+          <button type="button" onClick={() => setNotice(null)} aria-label="Tutup pemberitahuan"
+            style={{ background: "none", border: 0, color: "inherit", display: "flex", cursor: "pointer" }}><X size={14} /></button>
+        </div>
+      )}
 
       {error && (
         <div style={{ background: "var(--danger-light)", color: "var(--danger)", padding: "9px 12px", borderRadius: 5, fontSize: 13, marginBottom: 18 }}>
@@ -213,7 +319,7 @@ export default function MechanicsPage() {
         </div>
       )}
 
-      <div className="card" style={{ padding: 0, overflow: "hidden" }}>
+      <div className="card" style={{ padding: 0, overflowX: "auto" }}>
         {loading ? (
           <div style={{ padding: 40, textAlign: "center", color: "var(--steel)" }}><Loader2 size={18} style={{ animation: "spin 1s linear infinite" }} /></div>
         ) : mechanics.length === 0 ? (
@@ -224,7 +330,7 @@ export default function MechanicsPage() {
         ) : (
           <table className="data-table">
             <thead>
-              <tr><th>Nama</th><th>Status</th><th>Target Bulanan</th><th>Progres</th><th></th></tr>
+              <tr><th>Nama</th><th>Status</th><th>Target Bulanan</th><th>Progres</th><th>Akun Login</th><th></th></tr>
             </thead>
             <tbody>
               {mechanics.map((m) => (
@@ -246,6 +352,29 @@ export default function MechanicsPage() {
                     )}
                   </td>
                   <td>
+                    <LoginCell
+                      mechanic={m} busy={busyId === m.id}
+                      onEdit={() => { setNotice(null); setLoginFor(m); }}
+                      onDeactivate={() => deactivateLogin(m)}
+                    />
+                  </td>
+                  <td style={{ whiteSpace: "nowrap", textAlign: "right" }}>
+                    {m.is_active && (m.login?.is_active ? (
+                      <button
+                        onClick={() => resetPin(m)} disabled={busyId === m.id}
+                        className="btn-ghost" style={{ fontSize: 12, padding: "5px 10px", marginRight: 6 }}
+                      >
+                        Reset PIN
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => { setNotice(null); setLoginFor(m); }} disabled={busyId === m.id}
+                        className="btn-ghost"
+                        style={{ fontSize: 12, padding: "5px 10px", marginRight: 6, color: "var(--workshop)", borderColor: "var(--workshop)", background: "var(--workshop-lt)" }}
+                      >
+                        Buat akun login
+                      </button>
+                    ))}
                     <button
                       onClick={() => toggleActive(m)}
                       disabled={busyId === m.id}
@@ -261,6 +390,14 @@ export default function MechanicsPage() {
           </table>
         )}
       </div>
+
+      {loginFor && (
+        <MechanicLoginModal
+          mechanic={loginFor}
+          onClose={() => setLoginFor(null)}
+          onDone={(result) => { setLoginFor(null); showPinResult(result); }}
+        />
+      )}
 
       {showAdd && (
         <AddMechanicModal onClose={() => setShowAdd(false)} onCreated={(m) => setMechanics((prev) => [...prev, m])} />
