@@ -57,7 +57,6 @@ def mechanic_monthly_progress(organization, *, year=None, month=None):
     the real, current model definitions before writing this query,
     not assumed.
     """
-    from apps.invoicing.models import InvoiceLineItem
     from apps.workorders.models import Mechanic
 
     today = date.today()
@@ -68,37 +67,49 @@ def mechanic_monthly_progress(organization, *, year=None, month=None):
 
     rows = []
     for mechanic in mechanics:
-        labor_total = InvoiceLineItem.objects.filter(
-            invoice__service_record__work_order__organization=organization,
-            invoice__service_record__work_order__assigned_to=mechanic,
-            invoice__service_record__work_order__status="DONE",
-            invoice__service_record__service_date__year=year,
-            invoice__service_record__service_date__month=month,
-            kind="labor",
-        ).aggregate(
-            total=Coalesce(
-                Sum(F("quantity") * F("unit_price")),
-                Decimal("0"),
-                output_field=DecimalField(max_digits=14, decimal_places=2),
-            )
-        )["total"]
-
+        labor_total = labor_revenue_for_mechanic(organization, mechanic, year=year, month=month)
         target = mechanic.monthly_target
-        # Real, honest guard — a mechanic with monthly_target=0
-        # (should never happen given the model's own default, but a
-        # future manual edit could set it) gets a real 0% rather than
-        # a ZeroDivisionError crashing the whole report for every
-        # other mechanic too.
-        percent_of_target = (
-            (labor_total / target * Decimal("100")) if target > Decimal("0") else Decimal("0")
-        )
-
         rows.append({
             "mechanic_id": mechanic.id,
             "mechanic_name": mechanic.name,
             "monthly_target": target,
             "labor_revenue": labor_total,
-            "percent_of_target": percent_of_target,
+            "percent_of_target": percent_of_target(labor_total, target),
         })
 
     return {"year": year, "month": month, "mechanics": rows}
+
+
+def labor_revenue_for_mechanic(organization, mechanic, *, year, month):
+    """
+    One mechanic's labor revenue for one month — the exact query
+    mechanic_monthly_progress() has always run per row, moved out
+    unchanged (13 Dec 2026) so the mechanic's own dashboard
+    (apps/workorders/mechanic_views.py) shows the SAME number the owner
+    sees on the Mekanik page, from the same code.
+    """
+    from apps.invoicing.models import InvoiceLineItem
+
+    return InvoiceLineItem.objects.filter(
+        invoice__service_record__work_order__organization=organization,
+        invoice__service_record__work_order__assigned_to=mechanic,
+        invoice__service_record__work_order__status="DONE",
+        invoice__service_record__service_date__year=year,
+        invoice__service_record__service_date__month=month,
+        kind="labor",
+    ).aggregate(
+        total=Coalesce(
+            Sum(F("quantity") * F("unit_price")),
+            Decimal("0"),
+            output_field=DecimalField(max_digits=14, decimal_places=2),
+        )
+    )["total"]
+
+
+def percent_of_target(labor_total, target):
+    # Real, honest guard — a mechanic with monthly_target=0
+    # (should never happen given the model's own default, but a
+    # future manual edit could set it) gets a real 0% rather than
+    # a ZeroDivisionError crashing the whole report for every
+    # other mechanic too.
+    return (labor_total / target * Decimal("100")) if target > Decimal("0") else Decimal("0")

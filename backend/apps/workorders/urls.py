@@ -3,6 +3,9 @@
 # =============================================================================
 from django.urls import path
 
+from .mechanic_views import (MechanicAuthLoginView, MechanicChangePinView,
+                             MechanicLoginResetPinView, MechanicLoginView,
+                             MechanicMeView)
 from .views import (ActiveJobsView, DashboardSummaryView, MechanicDetailView,
                     MechanicListView, MechanicMonthlyProgressView,
                     WorkOrderCancelView, WorkOrderCloseView,
@@ -72,7 +75,7 @@ urlpatterns = [
          WorkOrderStageCompleteView.as_view(), name="work-order-stage-complete"),
 
     # Made's own 28 Jul Owner Dashboard requirements — Mechanic is a
-    # lightweight roster (mechanics never log in, unchanged), and
+    # lightweight roster (optional mechanic logins: see the end of this list), and
     # dashboard/summary/ aggregates across Mechanic/WorkOrder/
     # WorkOrderStage in one call for a single dashboard screen.
     # 29 Aug 2026 — real monthly labor-revenue tracking per mechanic.
@@ -82,4 +85,14 @@ urlpatterns = [
     path("mechanics/", MechanicListView.as_view(), name="mechanic-list"),
     path("mechanics/<uuid:pk>/", MechanicDetailView.as_view(), name="mechanic-detail"),
     path("dashboard/summary/", DashboardSummaryView.as_view(), name="dashboard-summary"),
+
+    # 13 Dec 2026 — mechanic phone + PIN login (apps/workorders/
+    # mechanic_views.py). Owner side: turn a mechanic's login on/off,
+    # resend a PIN. Mechanic side: its own token type, its own routes.
+    path("mechanics/<uuid:pk>/login/", MechanicLoginView.as_view(), name="mechanic-login"),
+    path("mechanics/<uuid:pk>/login/reset-pin/",
+         MechanicLoginResetPinView.as_view(), name="mechanic-login-reset-pin"),
+    path("mechanic-auth/login/", MechanicAuthLoginView.as_view(), name="mechanic-auth-login"),
+    path("mechanic/me/", MechanicMeView.as_view(), name="mechanic-me"),
+    path("mechanic/change-pin/", MechanicChangePinView.as_view(), name="mechanic-change-pin"),
 ]
