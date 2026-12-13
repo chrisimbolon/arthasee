@@ -47,9 +47,10 @@ Design locked in with Chris/Made:
     field populated at all, by design, not by omission.
   - Mechanic / WorkOrderStage.assigned_to / is_overdue: the concrete
     backend for Made's 28 Jul Owner Dashboard requirements. Mechanic
-    is deliberately NOT a login-capable user — mechanics still never
-    log into the system at all (confirmed fact, unchanged) — it's a
-    lightweight roster SA/Made maintains, existing purely so a
+    itself is still NOT a login-capable user — it's a
+    lightweight roster SA/Made maintains (13 Dec 2026: a mechanic can
+    now ALSO get an optional phone + PIN login via MechanicAccount
+    below, a separate identity, never a CustomUser), existing purely so a
     dashboard can answer "how many mechanics are actually working
     right now" with a real, honest denominator instead of a
     fabricated stat (the exact gap Made independently flagged in
@@ -102,8 +103,10 @@ DEFAULT_DURATION_ALERT_HOURS = 2
 class Mechanic(TenantScopedModel):
     """
     A real, lightweight roster entry — deliberately NOT a login-
-    capable user. Mechanics never log into the system (confirmed,
-    unchanged) — this exists purely so a dashboard can honestly
+    capable user itself. 13 Dec 2026: a mechanic MAY now get an
+    optional phone + PIN login (MechanicAccount, right below) for
+    their own small dashboard — a separate identity attached to this
+    row, never a CustomUser. This exists purely so a dashboard can honestly
     count "how many mechanics are currently working" against a real
     total, rather than the fabricated "3/6" stat Made himself called
     out as unsourced in Sansan's mockup.
@@ -134,6 +137,78 @@ class Mechanic(TenantScopedModel):
 
     def __str__(self):
         return self.name
+
+
+class MechanicAccount(TenantScopedModel):
+    """
+    13 Dec 2026 — Pak Made's request via Chris: a mechanic logs in on
+    their OWN phone (No. HP + 6-digit PIN, same as SeeGaji) to see
+    their own monthly target, the Work Orders assigned to them, and
+    (next patch) to upload photos for those Work Orders.
+
+    Deliberately a separate identity, NOT a CustomUser and NOT an
+    OrganizationMembership — the same "complete separation" rule Chris
+    set for the customer portal (apps/customers/auth.py). A mechanic
+    token can never reach an owner endpoint: simplejwt rejects its
+    token_type, and every owner view filters by OrganizationMembership,
+    which a mechanic never has. See apps/workorders/mechanic_auth.py.
+
+    One account per Mechanic (OneToOne). Turning a login off keeps the
+    row (is_active=False, last_login_at kept for the owner) so turning
+    it back on later reuses it. The PIN is never stored or shown — only
+    its Django password hash; the plain PIN exists once, in the email
+    sent to the mechanic (apps/workorders/mechanic_email.py).
+
+    phone is stored normalized ("6281234567890", see
+    mechanic_accounts.normalize_login_phone) and is unique among ACTIVE
+    logins across all shops, because the login form has no shop field:
+    one phone number must point at exactly one account.
+
+    token_version goes up on every PIN reset, PIN change and
+    deactivation — tokens carry the version they were issued with, so
+    every older session on every phone dies at once
+    (MechanicJWTAuthentication checks it on each request).
+    """
+    id        = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    mechanic  = models.OneToOneField(
+        Mechanic, on_delete=models.CASCADE, related_name="login_account",
+        verbose_name="Mekanik",
+    )
+    phone     = models.CharField(max_length=20, db_index=True, verbose_name="No. HP Login")
+    email     = models.EmailField(verbose_name="Email Mekanik")
+    pin_hash  = models.CharField(max_length=128, editable=False)
+    is_active = models.BooleanField(default=True, verbose_name="Login Aktif")
+    token_version   = models.PositiveIntegerField(default=1, editable=False)
+    failed_attempts = models.PositiveSmallIntegerField(default=0, editable=False)
+    locked_until    = models.DateTimeField(null=True, blank=True, editable=False)
+    last_login_at   = models.DateTimeField(null=True, blank=True, verbose_name="Terakhir Masuk")
+    pin_sent_at     = models.DateTimeField(null=True, blank=True, verbose_name="PIN Terakhir Dikirim")
+    created_by = models.ForeignKey(
+        "authentication.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name        = "Mechanic Account"
+        verbose_name_plural  = "Mechanic Accounts"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["phone"], condition=models.Q(is_active=True),
+                name="uniq_active_mechanic_login_phone",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.mechanic.name} ({self.phone})"
+
+    def _resolve_organization(self):
+        return self.mechanic.organization if self.mechanic_id else None
+
+    def is_locked(self, now=None):
+        now = now or timezone.now()
+        return self.locked_until is not None and self.locked_until > now
 
 
 class WorkOrderSequence(TenantScopedModel):
