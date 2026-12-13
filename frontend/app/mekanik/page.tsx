@@ -12,7 +12,8 @@
 import { MechanicApiError, MechanicDashboard, mechanicPortalApi, mechanicTokenStorage } from "@/lib/api/mechanicPortal";
 import { formatRupiah, jobRoleLabel, statusTone, summarizeTarget } from "@/lib/mechanicDashboard";
 import { newPinProblem, pinInput } from "@/lib/mechanicPhone";
-import { ChevronDown, ChevronUp, KeyRound, Loader2, LogOut, RefreshCw, Wrench } from "lucide-react";
+import { Camera, ChevronDown, ChevronUp, KeyRound, Loader2, LogOut, RefreshCw, Wrench } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
@@ -54,7 +55,8 @@ function JobCard({ job }: { job: MechanicDashboard["jobs"][number] }) {
   const tone = statusTone(job.status);
   const role = jobRoleLabel(job.is_responsible, job.my_stages);
   return (
-    <div style={{ ...tile, padding: "12px 14px", display: "flex", flexDirection: "column", gap: 4 }}>
+    <div style={{ ...tile, padding: "12px 14px", display: "flex", alignItems: "center", gap: 10 }}>
+    <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
         <span className="mono" style={{ fontSize: 19, fontWeight: 600 }}>{job.plate_number}</span>
         <span style={{ fontSize: 10.5, fontWeight: 600, letterSpacing: 0.6, textTransform: "uppercase", padding: "3px 8px", borderRadius: 999, background: tone.bg, color: tone.ink }}>
@@ -65,6 +67,14 @@ function JobCard({ job }: { job: MechanicDashboard["jobs"][number] }) {
         {job.vehicle_model || "—"} · <span className="mono">WO #{job.number}</span>
       </div>
       {role && <div style={{ fontSize: 12.5, color: "var(--ink-soft)" }}>{role}</div>}
+    </div>
+    {/* 13 Dec 2026 — Work Order photos */}
+    <Link href={`/mekanik/foto?wo=${job.id}`} aria-label={`Foto untuk ${job.plate_number}`}
+      style={{ minWidth: 56, minHeight: 56, borderRadius: 10, background: "var(--rust-light)", color: "var(--rust-dark)", textDecoration: "none",
+        display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 2, fontSize: 12, fontWeight: 600, flex: "0 0 auto", padding: "0 8px" }}>
+      <Camera size={20} />
+      {job.photo_count > 0 ? `${job.photo_count} foto` : "Foto"}
+    </Link>
     </div>
   );
 }

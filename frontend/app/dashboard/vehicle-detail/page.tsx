@@ -58,6 +58,7 @@
 // here would be real, avoidable maintenance surface for a feature
 // this page doesn't need to own.
 // =============================================================================
+import VehiclePhotoGallery from "@/components/photos/VehiclePhotoGallery";
 import { EstimateStatus, EstimateSummary, estimatesApi } from "@/lib/api/estimates";
 import { LaborLinePayload, invoicesApi } from "@/lib/api/invoicing";
 import { IncomingLetter, lettersApi } from "@/lib/api/letters";
@@ -1066,6 +1067,9 @@ function VehicleDetailContent() {
       />
 
       <LinkedLettersSection vehicleId={vehicle.id} />
+
+      {/* 13 Dec 2026 — Work Order photos, one folder per visit. */}
+      <VehiclePhotoGallery vehicleId={vehicle.id} plate={vehicle.plate_number} />
 
       <h2 style={{ fontSize: 17, fontWeight: 700, marginBottom: 14, marginTop: 8, display: "flex", alignItems: "center", gap: 8 }}>
         <Wrench size={16} /> Riwayat Servis

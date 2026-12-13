@@ -4,6 +4,7 @@
 // Same query-param pattern as vehicle-detail/invoice-detail — static
 // export needs every route's HTML identical regardless of ?id= value.
 // =============================================================================
+import WorkOrderPhotosPanel from "@/components/photos/WorkOrderPhotosPanel";
 import ReadinessBlockNotice from "@/components/readiness/ReadinessBlockNotice";
 import JasaSearchInput from "@/components/service/JasaSearchInput";
 import { Part, ServiceItem, partsApi, serviceItemsApi } from "@/lib/api/service";
@@ -1141,6 +1142,8 @@ function WorkOrderDetailContent() {
       <StagesSection wo={wo} mechanics={mechanics} onUpdated={load} />
       <JobLinesSection wo={wo} serviceItems={serviceItems} onUpdated={load} />
       <MaterialLinesSection wo={wo} catalog={catalog} onUpdated={load} />
+      {/* 13 Dec 2026 — Work Order photos (QR card for mechanics' phones). */}
+      <WorkOrderPhotosPanel workOrderId={wo.id} woStatus={wo.status} plate={wo.vehicle_plate} woNumber={wo.number} />
 
       {wo.status === "DONE" && (
         <div className="card" style={{ textAlign: "center", padding: 24 }}>
