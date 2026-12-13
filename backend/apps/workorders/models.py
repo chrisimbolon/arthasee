@@ -1115,3 +1115,118 @@ class WorkOrderMaterialLine(TenantScopedModel):
                 reason=reason,
                 transaction_date=today,
             ))
+
+
+class WorkOrderPhoto(TenantScopedModel):
+    """
+    13 Dec 2026 — Pak Made: "mekanik bisa Upload Foto kendaraan yang
+    sedang di servis sesuai dgn WO si mekanik ... Foto yang di-upload
+    harus sesuai dengan kendaraan yang di Work Order."
+
+    A photo ALWAYS belongs to one Work Order, and `vehicle` is copied
+    from that Work Order at upload time (never chosen by whoever
+    uploads) — so a photo can't land on the wrong car, and the
+    vehicle's "Galeri Foto" (plate -> visit -> photos) is one indexed
+    query. stage: Sebelum / Temuan / Sesudah (Chris + Made, 13 Dec).
+
+    Files: only the processed WebP (1600 px) and its 400 px thumbnail
+    are stored (apps/workorders/photo_images.py), under
+    private/wo-photos/<org>/<work order>/ in the default storage (the
+    droplet's media volume today; DO Spaces later = a STORAGES change,
+    no code change). They are never linked directly: the API hands out
+    short-lived signed URLs (apps/workorders/photos.py).
+
+    Who: taken_by_mechanic (the mechanic named at upload, or the logged
+    in mechanic), uploaded_by (an owner, when the owner uploads), and
+    source (OWNER / MECHANIC = mechanic login / QR = the WO's QR card).
+    """
+    class Stage(models.TextChoices):
+        BEFORE  = "BEFORE",  "Sebelum"
+        FINDING = "FINDING", "Temuan"
+        AFTER   = "AFTER",   "Sesudah"
+
+    class Source(models.TextChoices):
+        OWNER    = "OWNER",    "Pemilik / Admin"
+        MECHANIC = "MECHANIC", "Login Mekanik"
+        QR       = "QR",       "Kode QR"
+
+    id         = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    work_order = models.ForeignKey(
+        WorkOrder, on_delete=models.CASCADE, related_name="photos", verbose_name="Work Order",
+    )
+    vehicle    = models.ForeignKey(
+        "service.Vehicle", on_delete=models.PROTECT, related_name="work_order_photos",
+        verbose_name="Kendaraan", editable=False,
+    )
+    stage      = models.CharField(max_length=10, choices=Stage.choices, verbose_name="Tahap")
+    caption    = models.CharField(max_length=200, blank=True, verbose_name="Keterangan")
+    image      = models.FileField(max_length=255, editable=False)
+    thumbnail  = models.FileField(max_length=255, editable=False)
+    width      = models.PositiveIntegerField(default=0, editable=False)
+    height     = models.PositiveIntegerField(default=0, editable=False)
+    size_bytes       = models.PositiveIntegerField(default=0, editable=False)
+    thumb_size_bytes = models.PositiveIntegerField(default=0, editable=False)
+    source     = models.CharField(max_length=10, choices=Source.choices, editable=False)
+    taken_by_mechanic = models.ForeignKey(
+        Mechanic, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="photos", verbose_name="Difoto Oleh",
+    )
+    uploaded_by = models.ForeignKey(
+        "authentication.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name        = "Work Order Photo"
+        verbose_name_plural  = "Work Order Photos"
+        ordering             = ["created_at"]
+        indexes = [
+            models.Index(fields=["work_order", "created_at"], name="wo_photo_wo_created"),
+            models.Index(fields=["vehicle", "created_at"], name="wo_photo_vehicle_created"),
+        ]
+
+    def __str__(self):
+        return f"{self.get_stage_display()} — WO {self.work_order.number}"
+
+    def _resolve_organization(self):
+        return self.work_order.organization if self.work_order_id else None
+
+
+class WorkOrderPhotoLink(TenantScopedModel):
+    """
+    13 Dec 2026 — the QR card on a Work Order: scan it with any phone
+    camera to upload photos for THAT Work Order, no login.
+
+    The token in the QR is never stored: it is this row's id plus an
+    HMAC of it (apps/workorders/photos.py photo_link_token), so the
+    owner can show/print the same QR again at any time, a leaked
+    database copy holds no usable tokens, and a guessed token fails the
+    HMAC. One active link per Work Order; "Buat ulang kode" revokes it
+    and makes a new one. A link only works while its Work Order is open
+    (Terbuka / Dikerjakan / QC) — closing or cancelling the WO ends it,
+    with nothing to clean up.
+    """
+    id          = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    work_order  = models.ForeignKey(
+        WorkOrder, on_delete=models.CASCADE, related_name="photo_links", verbose_name="Work Order",
+    )
+    is_revoked  = models.BooleanField(default=False, verbose_name="Dicabut")
+    created_by  = models.ForeignKey(
+        "authentication.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+",
+    )
+    upload_count = models.PositiveIntegerField(default=0, editable=False)
+    last_used_at = models.DateTimeField(null=True, blank=True, editable=False)
+    created_at   = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name        = "Work Order Photo Link"
+        verbose_name_plural  = "Work Order Photo Links"
+        ordering             = ["-created_at"]
+
+    def __str__(self):
+        return f"QR foto — WO {self.work_order.number}"
+
+    def _resolve_organization(self):
+        return self.work_order.organization if self.work_order_id else None
