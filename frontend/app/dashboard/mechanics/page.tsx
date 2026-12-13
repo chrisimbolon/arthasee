@@ -290,7 +290,7 @@ export default function MechanicsPage() {
       </div>
 
       <p style={{ fontSize: 13, color: "var(--steel)", marginBottom: 18, maxWidth: 720, lineHeight: 1.55 }}>
-        Mekanik dengan akun login bisa masuk dari HP-nya sendiri (No. HP + PIN) di <span className="mono">/mekanik</span> untuk
+        Mekanik dengan akun login bisa masuk dari HP-nya sendiri (No. HP + PIN) di <span className="mono">/mekanik</span>{" "}untuk
         melihat target &amp; progresnya sendiri dan WO yang ditugaskan kepadanya. Mereka tidak melihat harga, data pelanggan,
         akuntansi, atau mekanik lain. PIN dikirim ke email mekanik — tidak pernah ditampilkan di sini.
       </p>

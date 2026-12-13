@@ -62,7 +62,7 @@ function JobCard({ job }: { job: MechanicDashboard["jobs"][number] }) {
         </span>
       </div>
       <div style={{ fontSize: 13, color: "var(--steel)" }}>
-        {job.vehicle_model || "—"} · <span className="mono">{job.number}</span>
+        {job.vehicle_model || "—"} · <span className="mono">WO #{job.number}</span>
       </div>
       {role && <div style={{ fontSize: 12.5, color: "var(--ink-soft)" }}>{role}</div>}
     </div>
