@@ -163,4 +163,10 @@ FRONTEND_BASE_URL = config("FRONTEND_BASE_URL", default="http://localhost:3000")
 
 SERVICE_REMINDER_FROM_EMAIL = config("SERVICE_REMINDER_FROM_EMAIL", default="noreply@arthasee.com")
 
+# 13 Dec 2026 — mechanic phone + PIN login (apps/workorders/mechanic_auth.py,
+# mechanic_email.py). Both optional: empty = sender falls back to
+# CUSTOMER_MAGIC_LINK_FROM_EMAIL, signing key is derived from SECRET_KEY.
+MECHANIC_PIN_FROM_EMAIL = config("MECHANIC_PIN_FROM_EMAIL", default="")
+MECHANIC_AUTH_SECRET_KEY = config("MECHANIC_AUTH_SECRET_KEY", default="")
+
 CUSTOMER_PORTAL_ORGANIZATION_ID = config("CUSTOMER_PORTAL_ORGANIZATION_ID", default="")
