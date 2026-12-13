@@ -837,7 +837,7 @@ class MechanicListView(TenantScopedAPIView):
     model = Mechanic
 
     def get(self, request):
-        mechanics = self.get_queryset().order_by("name")
+        mechanics = self.get_queryset().select_related("login_account").order_by("name")
         serializer = MechanicSerializer(mechanics, many=True)
         return Response({"success": True, "count": mechanics.count(), "results": serializer.data})
 
@@ -883,6 +883,16 @@ class MechanicDetailView(TenantScopedAPIView):
         serializer = MechanicSerializer(mechanic, data=request.data, partial=True)
         if serializer.is_valid():
             serializer.save()
+            # 13 Dec 2026 — a mechanic who leaves is logged out at once:
+            # deactivating the mechanic also turns their phone login off
+            # (it stays off if the mechanic is activated again — the owner
+            # turns the login back on deliberately, with a fresh PIN).
+            if not mechanic.is_active:
+                from .mechanic_accounts import deactivate_login
+                from .models import MechanicAccount
+                account = MechanicAccount.objects.filter(mechanic=mechanic).first()
+                if account is not None:
+                    deactivate_login(account)
             return Response({"success": True, "mechanic": MechanicSerializer(mechanic).data})
         return Response({"success": False, "errors": serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
 
