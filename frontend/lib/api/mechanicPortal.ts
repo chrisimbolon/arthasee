@@ -12,6 +12,9 @@
 //                         OFF -> token in sessionStorage (12-hour token,
 //                                gone when the browser closes)
 
+import { UploadError, uploadWithProgress } from "../uploadWithProgress";
+import type { PhotoStage, StageCounts, WoPhoto, WoPhotoSummary } from "../woPhotos";
+
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const STORAGE_KEY = "arthasee_mechanic_access_token";
 const LAST_PHONE_KEY = "arthasee_mechanic_last_phone";
@@ -105,6 +108,17 @@ export interface MechanicJob {
   my_stages:       string[];
   work_started_at: string | null;
   created_at:      string;
+  photo_count:     number;    // 13 Dec 2026 — Work Order photos
+}
+
+export interface MechanicWoPhotos {
+  work_order:  WoPhotoSummary;
+  photos:      WoPhoto[];      // can_delete set on each
+  counts:      StageCounts;
+  total_bytes: number;
+  limit:       number;
+  can_upload:  boolean;
+  mechanic:    { id: string; name: string };
 }
 
 export interface MechanicDashboard {
@@ -148,5 +162,33 @@ export const mechanicPortalApi = {
   },
   logout() {
     mechanicTokenStorage.clear();
+  },
+  // 13 Dec 2026 — photos for a Work Order assigned to this mechanic.
+  async photos(workOrderId: string): Promise<MechanicWoPhotos> {
+    return mechanicFetch<MechanicWoPhotos>(`/api/mechanic/work-orders/${workOrderId}/photos/`);
+  },
+  async uploadPhoto(
+    workOrderId: string, file: File, stage: PhotoStage, caption: string,
+    onProgress?: (fraction: number) => void,
+  ): Promise<WoPhoto> {
+    const form = new FormData();
+    form.append("image", file);
+    form.append("stage", stage);
+    if (caption) form.append("caption", caption);
+    const token = mechanicTokenStorage.get();
+    try {
+      const data = await uploadWithProgress<{ photo: WoPhoto }>(
+        `${API_BASE}/api/mechanic/work-orders/${workOrderId}/photos/`, form,
+        { headers: token ? { Authorization: `Bearer ${token}` } : {}, onProgress },
+      );
+      return data.photo;
+    } catch (err) {
+      if (err instanceof UploadError && err.status === 401) mechanicTokenStorage.clear();
+      if (err instanceof UploadError) throw new MechanicApiError(err.message, err.status);
+      throw err;
+    }
+  },
+  async deletePhoto(photoId: string): Promise<void> {
+    await mechanicFetch(`/api/mechanic/work-order-photos/${photoId}/`, { method: "DELETE" });
   },
 };
