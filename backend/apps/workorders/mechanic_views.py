@@ -26,7 +26,7 @@ about other mechanics.
 import calendar
 
 from django.conf import settings
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.permissions import AllowAny
@@ -215,6 +215,7 @@ class MechanicMeView(APIView):
             mine.filter(status__in=ACTIVE_WO_STATUSES)
             .filter(Q(assigned_to=mechanic) | Q(id__in=my_stage_wo_ids))
             .select_related("vehicle")
+            .annotate(photo_count=Count("photos"))
             .order_by("created_at")
         )
         active_count = active.count()
@@ -242,6 +243,7 @@ class MechanicMeView(APIView):
                 "my_stages":     stage_names.get(wo.id, []),
                 "work_started_at": wo.work_started_at,
                 "created_at":    wo.created_at,
+                "photo_count":   wo.photo_count,
             })
 
         return Response({
