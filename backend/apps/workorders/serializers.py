@@ -22,8 +22,39 @@ class MechanicSerializer(serializers.ModelSerializer):
         # per-mechanic field was specifically so Made can adjust it
         # per mechanic later without a code change. Same PUT
         # mechanism is_active already uses on the Mekanik page.
-        fields = ["id", "name", "is_active", "monthly_target", "created_at"]
+        fields = ["id", "name", "is_active", "monthly_target", "created_at", "login"]
         read_only_fields = ["id", "created_at"]
+
+    # 13 Dec 2026 — the mechanic's phone + PIN login, if one was ever
+    # set up (null otherwise). Read-only here: it's managed through its
+    # own endpoints (mechanics/<id>/login/), never by PUTting a mechanic.
+    # Never includes anything about the PIN except when it was sent.
+    login = serializers.SerializerMethodField()
+
+    def get_login(self, mechanic):
+        from .mechanic_accounts import format_login_phone
+        from .models import MechanicAccount
+
+        try:
+            account = mechanic.login_account
+        except MechanicAccount.DoesNotExist:
+            return None
+        return {
+            "phone":         account.phone,
+            "phone_display": format_login_phone(account.phone),
+            "email":         account.email,
+            "is_active":     account.is_active,
+            "is_locked":     account.is_active and account.is_locked(),
+            "locked_until":  account.locked_until if account.is_locked() else None,
+            "last_login_at": account.last_login_at,
+            "pin_sent_at":   account.pin_sent_at,
+        }
+
+
+class MechanicLoginInputSerializer(serializers.Serializer):
+    """POST /api/mechanics/<id>/login/ — the phone and email to use."""
+    phone = serializers.CharField(max_length=40)
+    email = serializers.EmailField()
 
 
 class WorkOrderJobLineSerializer(serializers.ModelSerializer):
