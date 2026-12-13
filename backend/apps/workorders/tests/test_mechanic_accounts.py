@@ -395,7 +395,7 @@ class MechanicDashboardTests(MechanicLoginTestBase):
 
     JOB_KEYS = {
         "id", "number", "status", "status_label", "plate_number", "vehicle_model",
-        "is_responsible", "my_stages", "work_started_at", "created_at",
+        "is_responsible", "my_stages", "work_started_at", "created_at", "photo_count",
     }
 
     def setUp(self):

@@ -6,6 +6,11 @@ from django.urls import path
 from .mechanic_views import (MechanicAuthLoginView, MechanicChangePinView,
                              MechanicLoginResetPinView, MechanicLoginView,
                              MechanicMeView)
+from .photo_views import (MechanicPhotoDeleteView, MechanicWorkOrderPhotosView,
+                          PhotoUploadLinkDeleteView, PhotoUploadLinkView,
+                          VehiclePhotoFoldersView, WorkOrderPhotoDetailView,
+                          WorkOrderPhotoFileView, WorkOrderPhotoLinkView,
+                          WorkOrderPhotoListView, WorkOrderPhotoZipView)
 from .views import (ActiveJobsView, DashboardSummaryView, MechanicDetailView,
                     MechanicListView, MechanicMonthlyProgressView,
                     WorkOrderCancelView, WorkOrderCloseView,
@@ -95,4 +100,21 @@ urlpatterns = [
     path("mechanic-auth/login/", MechanicAuthLoginView.as_view(), name="mechanic-auth-login"),
     path("mechanic/me/", MechanicMeView.as_view(), name="mechanic-me"),
     path("mechanic/change-pin/", MechanicChangePinView.as_view(), name="mechanic-change-pin"),
+
+    # 13 Dec 2026 — Work Order photos (apps/workorders/photo_views.py).
+    path("work-orders/<uuid:pk>/photos/", WorkOrderPhotoListView.as_view(), name="work-order-photos"),
+    path("work-orders/<uuid:pk>/photos/zip/", WorkOrderPhotoZipView.as_view(), name="work-order-photos-zip"),
+    path("work-orders/<uuid:pk>/photo-link/", WorkOrderPhotoLinkView.as_view(), name="work-order-photo-link"),
+    path("work-order-photos/<uuid:pk>/", WorkOrderPhotoDetailView.as_view(), name="work-order-photo-detail"),
+    path("work-order-photos/<uuid:pk>/<str:variant>/",
+         WorkOrderPhotoFileView.as_view(), name="work-order-photo-file"),
+    path("vehicles/<uuid:vehicle_id>/photo-folders/",
+         VehiclePhotoFoldersView.as_view(), name="vehicle-photo-folders"),
+    path("mechanic/work-orders/<uuid:pk>/photos/",
+         MechanicWorkOrderPhotosView.as_view(), name="mechanic-work-order-photos"),
+    path("mechanic/work-order-photos/<uuid:pk>/",
+         MechanicPhotoDeleteView.as_view(), name="mechanic-work-order-photo-delete"),
+    path("photo-upload/<str:token>/", PhotoUploadLinkView.as_view(), name="photo-upload-link"),
+    path("photo-upload/<str:token>/photos/<uuid:photo_id>/",
+         PhotoUploadLinkDeleteView.as_view(), name="photo-upload-link-delete"),
 ]
