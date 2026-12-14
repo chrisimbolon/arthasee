@@ -7,7 +7,7 @@ provider and the same fail-soft shape as apps/customers/email.py.
 
 One difference, on purpose: the result is NOT hidden from the caller.
 The owner is the one pressing "Aktifkan login & kirim PIN", so if the
-email didn't go out they must be told (and can press "Kirim ulang PIN"),
+email didn't go out they must be told (and can press "Reset PIN"),
 otherwise the mechanic just sits there with no PIN.
 
 The PIN is in this email and nowhere else (it is never stored, logged or

@@ -59,7 +59,7 @@ def _pin_response(mechanic, *, email_sent, pin, message_sent, http_status=status
         "email_sent": email_sent,
         "message": message_sent if email_sent else (
             "Login aktif, tapi email PIN GAGAL terkirim. Periksa alamat email, "
-            "lalu tekan \"Kirim ulang PIN\"."
+            "lalu tekan \"Reset PIN\"."
         ),
     }
     # Local development only — no email provider there, so without this

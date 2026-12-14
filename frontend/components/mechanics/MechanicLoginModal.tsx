@@ -5,7 +5,7 @@
 // 13 Dec 2026 — owner turns a mechanic's phone + PIN login on, or changes
 // its phone/email (same form, pre-filled). The PIN is made by the system
 // and emailed to the mechanic; the owner never sees it. If the email
-// didn't go out, the owner is told so (and can press "Kirim ulang PIN").
+// didn't go out, the owner is told so (and can press "Reset PIN").
 import { Mechanic, MechanicPinResult, mechanicsApi } from "@/lib/api/workorders";
 import { normalizeLoginPhone, PHONE_INVALID_MESSAGE } from "@/lib/mechanicPhone";
 import axios from "axios";
@@ -80,7 +80,7 @@ export default function MechanicLoginModal({
             <label className="label" htmlFor="ml-email">Email mekanik (tujuan PIN)</label>
             <input id="ml-email" className="input" type="email" required
               value={email} onChange={(e) => setEmail(e.target.value)} placeholder="nama@gmail.com" style={{ width: "100%" }} />
-            <div style={{ fontSize: 12, color: "var(--steel)", marginTop: 5 }}>Disimpan untuk &ldquo;Kirim ulang PIN&rdquo; nanti.</div>
+            <div style={{ fontSize: 12, color: "var(--steel)", marginTop: 5 }}>Disimpan untuk &ldquo;Reset PIN&rdquo; nanti.</div>
           </div>
 
           <div style={{ background: "var(--workshop-lt)", color: "var(--workshop)", borderRadius: 8, padding: "10px 12px", fontSize: 13, lineHeight: 1.5, marginBottom: 16 }}>
