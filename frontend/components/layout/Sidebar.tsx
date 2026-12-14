@@ -21,6 +21,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { useActionItems } from "./ActionItemsContext";
 import BrandMark from "./BrandMark";
 import { BadgeKey, isNavActive, isSettingsActive, NAV, SETTINGS_HREF } from "./nav";
@@ -63,9 +64,11 @@ export default function Sidebar({ variant, onToggle, toggleLabel }: SidebarProps
   const rail = variant === "rail";
   const settingsActive = isSettingsActive(pathname);
 
-  // Rail only: the item's name next to it on hover / keyboard focus. Drawn
-  // position:fixed so the rail can still scroll on short screens without
-  // clipping it.
+  // Rail only: the item's name next to it on hover / keyboard focus.
+  // 14 Dec 2026 (fix) — rendered into <body> through a portal. Drawn inside
+  // the rail it never showed in Safari: the rail is a sticky, scrolling box,
+  // and WebKit clips a position:fixed child of such a box. In <body> nothing
+  // can clip it, in any browser.
   const [tip, setTip] = useState<{ label: string; y: number } | null>(null);
   const tipProps = (label: string) => rail ? {
     onMouseEnter: (e: React.MouseEvent<HTMLElement>) => showTip(label, e.currentTarget),
@@ -152,8 +155,9 @@ export default function Sidebar({ variant, onToggle, toggleLabel }: SidebarProps
         )}
       </div>
 
-      {rail && tip && (
-        <div className="sb-tip" style={{ top: tip.y }} aria-hidden="true">{tip.label}</div>
+      {rail && tip && typeof document !== "undefined" && createPortal(
+        <div className="sb-tip" style={{ top: tip.y }} aria-hidden="true">{tip.label}</div>,
+        document.body,
       )}
     </aside>
   );

@@ -61,7 +61,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <ActionItemsProvider>
-      <div className={`shell shell--${mode}`}>
+      {/* shell--rail: the sidebar is the 72 px icon rail, so the page gets the
+          room back — no 1100 px cap on the content (wide tables fit). */}
+      <div className={`shell shell--${mode}${railVariant ? " shell--rail" : ""}`}>
         {mode !== "narrow" && (
           <Sidebar
             variant={railVariant ? "rail" : "full"}

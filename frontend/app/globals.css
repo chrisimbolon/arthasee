@@ -367,6 +367,13 @@ select.input:disabled {
   padding: 24px;
 }
 
+/* 14 Dec 2026 (fix) — with the icon rail the page takes the whole width
+   (Chris: wide tables should not scroll when there is room for them). The
+   1100 px cap stays with the full sidebar, where pages were designed. */
+.shell--rail .shell-content {
+  max-width: none;
+}
+
 .shell--narrow .shell-main {
   /* room for the bottom bar + the iPhone home indicator */
   padding: 16px 16px calc(56px + 28px + env(safe-area-inset-bottom, 0px));
@@ -397,6 +404,12 @@ select.input:disabled {
   width: 72px;
   padding: 16px 0 12px;
   align-items: center;
+  /* still scrolls on a short window, without a scrollbar eating the rail */
+  scrollbar-width: none;
+}
+
+.sb--rail::-webkit-scrollbar {
+  display: none;
 }
 
 .sb-head {
@@ -1344,4 +1357,25 @@ select.input:disabled {
   .shell-content {
     max-width: none;
   }
+}
+
+/* Spare Parts table (14 Dec 2026): fits ~1000 px without sideways scroll.
+   Tighter cells; the 3 icon buttons on one line, "Sesuaikan Stok" under
+   them at the same width. */
+.inv-table th,
+.inv-table td {
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+.inv-actions {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  gap: 6px;
+  justify-content: end;
+}
+
+.inv-actions-wide {
+  grid-column: 1 / -1;
+  white-space: nowrap;
 }

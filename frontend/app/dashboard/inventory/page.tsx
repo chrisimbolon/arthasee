@@ -896,7 +896,10 @@ function PartsTab({ onCountChange }: { onCountChange?: (count: number) => void }
         {loading ? (
           <div style={{ padding: 40, textAlign: "center", color: "var(--steel)" }}><Loader2 size={18} style={{ animation: "spin 1s linear infinite" }} /></div>
         ) : (
-          <table className="data-table">
+          // 14 Dec 2026 — .inv-table: tighter cells, alert threshold under its
+          // chip, row actions in two lines — the table fits a ~1000 px page
+          // (MacBook window with the icon rail) without scrolling sideways.
+          <table className="data-table inv-table">
             <thead>
               <tr>
                 <th>Nama</th><th>SKU</th><th>Kategori</th><th>Frekuensi</th><th>Stok</th><th>Peringatan</th>
@@ -911,7 +914,9 @@ function PartsTab({ onCountChange }: { onCountChange?: (count: number) => void }
                 const hasCost = toNumber(p.cost_price) > 0;
                 return (
                   <tr key={p.id}>
-                    <td style={{ display: "flex", alignItems: "center", gap: 8 }}><Package size={14} style={{ color: "var(--steel)" }} />{p.name}</td>
+                    {/* 14 Dec 2026 — flex on an inner span, not on the <td>: a flex
+                        <td> stops being a table cell and its row line came out short. */}
+                    <td><span style={{ display: "flex", alignItems: "center", gap: 8 }}><Package size={14} style={{ color: "var(--steel)", flexShrink: 0 }} />{p.name}</span></td>
                     <td className="mono" style={{ fontSize: 13, color: "var(--steel)" }}>{p.sku || "—"}</td>
                     <td style={{ fontSize: 13 }}><CategoryCell part={p} /></td>
                     <td style={{ fontSize: 13, color: "var(--steel)" }}>
@@ -932,7 +937,7 @@ function PartsTab({ onCountChange }: { onCountChange?: (count: number) => void }
                         {STOCK_ALERT_LABELS[p.stock_alert_level] ?? p.stock_alert_level}
                       </span>
                       {p.alert_threshold !== null && (
-                        <span className="mono" style={{ marginLeft: 6, color: "var(--steel)" }}>
+                        <span className="mono" style={{ display: "block", marginTop: 5, color: "var(--steel)" }}>
                           {thresholdLabel(p.alert_threshold)}
                         </span>
                       )}
@@ -945,7 +950,7 @@ function PartsTab({ onCountChange }: { onCountChange?: (count: number) => void }
                       {margin === null ? "—" : `${margin.toFixed(1)}%`}
                     </td>
                     <td>
-                      <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
+                      <div className="inv-actions">
                         <button className="btn-ghost" style={{ fontSize: 12.5, padding: "6px 8px" }} onClick={() => setEditingPart(p)} title="Ubah Part">
                           <Pencil size={13} />
                         </button>
@@ -955,7 +960,7 @@ function PartsTab({ onCountChange }: { onCountChange?: (count: number) => void }
                         <button className="btn-ghost" style={{ fontSize: 12.5, padding: "6px 8px" }} onClick={() => setFieldHistoryPart(p)} title="Riwayat Perubahan">
                           <History size={13} />
                         </button>
-                        <button className="btn-ghost" style={{ fontSize: 12.5, padding: "6px 10px" }} onClick={() => setAdjustingPart(p)}>
+                        <button className="btn-ghost inv-actions-wide" style={{ fontSize: 12.5, padding: "6px 10px" }} onClick={() => setAdjustingPart(p)}>
                           Sesuaikan Stok
                         </button>
                       </div>
