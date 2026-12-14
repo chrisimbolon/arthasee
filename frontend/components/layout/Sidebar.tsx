@@ -2,151 +2,159 @@
 // =============================================================================
 // === frontend/components/layout/Sidebar.tsx ===
 // =============================================================================
+// 14 Dec 2026 — "Arthasee di HP": the sidebar now has two looks.
+//   full — 256 px with labels (laptop, or when the owner expands it)
+//   rail — 72 px icons only, name on hover/focus (collapsed laptop, Oppo N5
+//          open, iPad)
+// AppShell decides which one, from the window width and the owner's choice.
+// Phones (< 700 px) don't show this at all — they get MobileTopBar +
+// MobileBottomBar, and NavDrawer for the full menu.
+//
+// The menu itself lives in ./nav.ts (shared with the drawer and bottom bar).
+// Earlier history of this file: 12 Dec 2026 — width 240 → 256 so "Pelanggan &
+// Kendaraan" fits on one line when bold; 11 Dec 2026 — hover / selected
+// colours come from .nav-item in globals.css, never inline.
 import { useAuth } from "@/context/AuthContext";
-import { organizationsApi } from "@/lib/api/organizations";
-import { Activity, Briefcase, Calculator, Calendar, LayoutDashboard, LogOut, Mail, Package, Phone, Receipt, Settings, ShoppingCart, TrendingUp, Users, Wrench } from "lucide-react";
-// import { Activity, Briefcase, Car, LayoutDashboard, LogOut, Mail, Package, Phone, Settings, Users, Wrench } from "lucide-react";
+import { badgeText } from "@/lib/api/actionItems";
+import { ChevronsLeft, ChevronsRight, LogOut, Settings } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useActionItems } from "./ActionItemsContext";
+import BrandMark from "./BrandMark";
+import { BadgeKey, isNavActive, isSettingsActive, NAV, SETTINGS_HREF } from "./nav";
 
-const NAV = [
-  { href: "/dashboard",           icon: LayoutDashboard, label: "Ringkasan" },
-  { href: "/dashboard/active-jobs", icon: Activity,       label: "Daftar Work Order" },
-  { href: "/dashboard/appointments", icon: Calendar,      label: "Janji Temu" },  
-  // 12 Dec 2026 — Pelanggan and Kendaraan are one page (Pak Made's request).
-  { href: "/dashboard/customers", icon: Users,            label: "Pelanggan & Kendaraan" },
-  // 11 Dec 2026 — "Spare Parts & Fluids" became "Spare Parts & Jasa": the page
-  // now holds Daftar Jasa as a second tab (Made looked for jasa here).
-  { href: "/dashboard/inventory", icon: Package,          label: "Spare Parts & Jasa" },
-  { href: "/dashboard/purchasing/suppliers", icon: ShoppingCart, label: "Pembelian" },
-  // 15 Sep 2026 -- real, previously-missing global invoice list.
-  // Top-level, not nested under Akuntansi -- Made's own confirmed
-  // reasoning: sales/invoicing is a primary daily front-desk
-  // operation in a real workshop, same operational-screen treatment
-  // Akuntansi's own comment above already establishes for financial
-  // reporting, not an occasional admin task.
-  { href: "/dashboard/invoices",  icon: Receipt,          label: "Penjualan" },    
-  { href: "/dashboard/leads",     icon: Phone,            label: "Leads" },
-  { href: "/dashboard/contracts", icon: Briefcase,        label: "Kontrak" },
-  { href: "/dashboard/mechanics", icon: Wrench,           label: "Mekanik" },
-   // Task 4.2 — points at /reports for now, the only page built so
-  // far; /accounts and /journal are queued as separate, later
-  // deliveries per Chris's own "step by step" call. Placed here,
-  // not grouped with Pengaturan below — financial reporting is a
-  // real operational screen someone checks regularly, not an
-  // occasional admin task.
-  { href: "/dashboard/accounting/reports", icon: Calculator, label: "Akuntansi" },
-  { href: "/dashboard/analytics",          icon: TrendingUp, label: "Pertumbuhan" },  
+export function initials(name: string | null | undefined): string {
+  const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  return ((parts[0][0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
+}
 
-  // D1, 6 Aug — Made's own confirmed answer: a real, day-to-day
-  // operational feature (an official letter registry), not an
-  // occasional admin task like Pengaturan below — belongs in the
-  // main nav, not the account section.
-  { href: "/dashboard/letters",   icon: Mail,             label: "Surat Masuk/Keluar" },
-];
+/** Badge counts by key, from the shared action-items fetch. */
+export function useBadgeCounts(): Record<BadgeKey, number> {
+  const { data } = useActionItems();
+  return { actions: data?.total ?? 0, restock: data?.restock.count ?? 0 };
+}
 
-// 12 Dec 2026 — pages that keep a nav item selected besides its own route.
-const ALSO_ACTIVE: Record<string, string[]> = {
-  "/dashboard/customers": ["/dashboard/vehicles", "/dashboard/customer-detail", "/dashboard/vehicle-detail"],
-};
+export function NavBadge({ kind, count, compact = false }: { kind: BadgeKey; count: number; compact?: boolean }) {
+  const text = badgeText(count);
+  if (!text) return null;
+  return (
+    <span className={`nav-badge nav-badge--${kind}${compact ? " nav-badge--dot" : ""}`}>
+      {text}
+      <span className="sr-only">{kind === "actions" ? " menunggu tindakan Anda" : " part perlu diisi"}</span>
+    </span>
+  );
+}
 
-export default function Sidebar() {
+interface SidebarProps {
+  variant: "full" | "rail";
+  // Laptop: collapse / expand (remembered). N5 open / iPad: opens the full
+  // menu over the page instead.
+  onToggle: () => void;
+  toggleLabel: string;
+}
+
+export default function Sidebar({ variant, onToggle, toggleLabel }: SidebarProps) {
   const pathname = usePathname();
-  const { user, logout } = useAuth();
-  const [orgName, setOrgName] = useState<string | null>(null);
+  const { user, organization, logout } = useAuth();
+  const counts = useBadgeCounts();
+  const rail = variant === "rail";
+  const settingsActive = isSettingsActive(pathname);
 
-  useEffect(() => {
-    organizationsApi.mine().then((res) => {
-      if (res) setOrgName(res.organization.name);
-    });
-  }, []);
-
-  // 11 Dec 2026 — selected on every Pengaturan page (Periode Akuntansi too),
-  // not only on Profil Bengkel.
-  const settingsActive = pathname.startsWith("/dashboard/settings/");
+  // Rail only: the item's name next to it on hover / keyboard focus. Drawn
+  // position:fixed so the rail can still scroll on short screens without
+  // clipping it.
+  const [tip, setTip] = useState<{ label: string; y: number } | null>(null);
+  const tipProps = (label: string) => rail ? {
+    onMouseEnter: (e: React.MouseEvent<HTMLElement>) => showTip(label, e.currentTarget),
+    onFocus: (e: React.FocusEvent<HTMLElement>) => showTip(label, e.currentTarget),
+    onMouseLeave: () => setTip(null),
+    onBlur: () => setTip(null),
+  } : {};
+  // A tap on a touch screen fires hover + focus; don't leave the name hanging
+  // after the page has changed.
+  useEffect(() => { setTip(null); }, [pathname]);
+  function showTip(label: string, el: HTMLElement) {
+    const r = el.getBoundingClientRect();
+    setTip({ label, y: r.top + r.height / 2 });
+  }
 
   return (
-    // 12 Dec 2026 — 240 -> 256 px so "Pelanggan & Kendaraan" (bold when
-    // selected, ~162 px) fits on one line; nothing else depends on the width.
-    <aside style={{ width: 256, flexShrink: 0, minHeight: "100vh", background: "var(--paper-3)", borderRight: "1px solid var(--line)", display: "flex", flexDirection: "column", padding: "22px 16px" }}>
-        <div
-          style={{
-          display: "flex",
-          alignItems: "center",
-          padding: "0 8px",
-          marginBottom: 28,
-          }}
-        >
-        <Image
-            src="/Logo-teks-dark.png"
-            alt="Arthasee"
-            width={150}
-            height={40}
-            priority
-            style={{
-              width: "150px",
-              height: "auto",
-            }}
-        />
-      </div>      
+    <aside className={`sb ${rail ? "sb--rail" : "sb--full"}`} aria-label="Menu utama" onScroll={() => setTip(null)}>
+      <div className="sb-head">
+        {rail ? (
+          <Link href="/dashboard" aria-label="Ringkasan" style={{ display: "flex" }}><BrandMark size={32} /></Link>
+        ) : (
+          <Image
+            src="/Logo-teks-dark.png" alt="Arthasee" width={150} height={40} priority
+            style={{ width: "150px", height: "auto" }}
+          />
+        )}
+        <button type="button" className="sb-toggle" onClick={onToggle} aria-label={toggleLabel} title={toggleLabel}>
+          {rail ? <ChevronsRight size={16} /> : <ChevronsLeft size={16} />}
+        </button>
+      </div>
 
-      {orgName && (
-        <div style={{ padding: "10px 12px", background: "var(--paper)", borderRadius: 6, marginBottom: 20 }}>
-          <div style={{ fontSize: 10.5, color: "var(--steel)", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 2 }}>Bengkel Aktif</div>
-          <div style={{ fontSize: 13.5, fontWeight: 600 }}>{orgName}</div>
+      {!rail && organization?.name && (
+        <div className="sb-org">
+          <div className="sb-org-label">Bengkel Aktif</div>
+          <div className="sb-org-name">{organization.name}</div>
         </div>
       )}
 
-      <nav style={{ flex: 1, display: "flex", flexDirection: "column", gap: 2 }}>
+      <nav className="sb-nav">
         {NAV.map((item) => {
-          // Every other nav item maps to exactly one page, so exact
-          // match is correct and stays unchanged. Accounting is the
-          // first section with multiple pages under one nav entry
-          // (/reports now, /accounts and /journal later) — without
-          // this, visiting those future pages would show NO nav item
-          // as active at all. Scoped to this one item specifically,
-          // not a blanket startsWith() for everyone, since I can't
-          // verify every other existing page doesn't rely on the
-          // exact-match quirk in some way not visible here.
-          // 11 Dec 2026 — /dashboard/inventory joins the sections whose
-          // sub-pages keep their item selected (Stock Opname lives under it).
-          // Same result as before for Akuntansi and Pembelian.
-          const sectionPrefix = ["/dashboard/accounting", "/dashboard/purchasing", "/dashboard/inventory"]
-            .find((prefix) => item.href.startsWith(prefix));
-          // 12 Dec 2026 — Pelanggan & Kendaraan stays selected on the
-          // customer and vehicle detail pages (and the old vehicles route).
-          const alsoActive = ALSO_ACTIVE[item.href] ?? [];
-          const active = sectionPrefix
-            ? pathname === sectionPrefix || pathname.startsWith(`${sectionPrefix}/`)
-            : pathname === item.href || alsoActive.includes(pathname);
+          const active = isNavActive(item, pathname);
           const Icon = item.icon;
+          const count = item.badge ? counts[item.badge] : 0;
           return (
-            // 11 Dec 2026 — hover + selected colours come from .nav-item in
-            // globals.css; inline colours here used to block :hover entirely.
-            <Link key={item.href} href={item.href}
-              className="nav-item" aria-current={active ? "page" : undefined}
-              style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", borderRadius: 6, fontSize: 14 }}>
-              <Icon size={17} />
-              {item.label}
+            <Link
+              key={item.href} href={item.href}
+              className="nav-item sb-item" aria-current={active ? "page" : undefined}
+              aria-label={rail ? item.label : undefined}
+              {...tipProps(item.label)}
+            >
+              <Icon size={rail ? 20 : 17} aria-hidden="true" />
+              {!rail && <span className="sb-label">{item.label}</span>}
+              {item.badge && <NavBadge kind={item.badge} count={count} compact={rail} />}
             </Link>
           );
         })}
       </nav>
 
-      <div style={{ borderTop: "1px solid var(--line)", paddingTop: 14, marginTop: 14 }}>
-        <Link href="/dashboard/settings/organization"
-          className="nav-item" aria-current={settingsActive ? "page" : undefined}
-          style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", borderRadius: 6, fontSize: 13.5, marginBottom: 10 }}>
-          <Settings size={16} /> Pengaturan Bengkel
+      <div className="sb-foot">
+        <Link
+          href={SETTINGS_HREF} className="nav-item sb-item"
+          aria-current={settingsActive ? "page" : undefined} aria-label={rail ? "Pengaturan Bengkel" : undefined}
+          {...tipProps("Pengaturan Bengkel")}
+        >
+          <Settings size={rail ? 20 : 16} aria-hidden="true" />
+          {!rail && <span className="sb-label">Pengaturan Bengkel</span>}
         </Link>
-        <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 2 }}>{user?.full_name}</div>
-        <div style={{ fontSize: 12, color: "var(--steel)", marginBottom: 10 }}>{user?.email}</div>
-        <button onClick={logout} className="btn-ghost" style={{ width: "100%", justifyContent: "center", display: "flex", alignItems: "center", gap: 7, fontSize: 13 }}>
-          <LogOut size={14} /> Keluar
-        </button>
+
+        {rail ? (
+          <>
+            <div className="sb-avatar" title={user?.full_name ?? ""} aria-hidden="true">{initials(user?.full_name)}</div>
+            <button type="button" className="nav-item sb-item sb-logout" onClick={logout} aria-label="Keluar" {...tipProps("Keluar")}>
+              <LogOut size={18} aria-hidden="true" />
+            </button>
+          </>
+        ) : (
+          <>
+            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 2, overflowWrap: "anywhere" }}>{user?.full_name}</div>
+            <div style={{ fontSize: 12, color: "var(--steel)", marginBottom: 10, overflowWrap: "anywhere" }}>{user?.email}</div>
+            <button onClick={logout} className="btn-ghost" style={{ width: "100%", fontSize: 13 }}>
+              <LogOut size={14} /> Keluar
+            </button>
+          </>
+        )}
       </div>
+
+      {rail && tip && (
+        <div className="sb-tip" style={{ top: tip.y }} aria-hidden="true">{tip.label}</div>
+      )}
     </aside>
   );
 }
