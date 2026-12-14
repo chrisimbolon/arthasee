@@ -2,7 +2,7 @@
 // =============================================================================
 // === frontend/app/dashboard/layout.tsx ===
 // =============================================================================
-import Sidebar from "@/components/layout/Sidebar";
+import AppShell from "@/components/layout/AppShell";
 import OnboardingOverlay from "@/components/onboarding/OnboardingOverlay";
 import { useAuth } from "@/context/AuthContext";
 import { Loader2 } from "lucide-react";
@@ -40,12 +40,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     return <OnboardingOverlay organization={organization} onComplete={refreshOrganization} />;
   }
 
-  return (
-    <div style={{ display: "flex" }}>
-      <Sidebar />
-      <main style={{ flex: 1, padding: "32px 40px", maxWidth: 1100 }}>
-        {children}
-      </main>
-    </div>
-  );
+  // 14 Dec 2026 — sidebar / icon rail / phone bars, by window width.
+  return <AppShell>{children}</AppShell>;
 }
