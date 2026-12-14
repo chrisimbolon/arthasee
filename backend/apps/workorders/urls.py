@@ -3,6 +3,7 @@
 # =============================================================================
 from django.urls import path
 
+from .action_items import DashboardActionItemsView
 from .mechanic_views import (MechanicAuthLoginView, MechanicChangePinView,
                              MechanicLoginResetPinView, MechanicLoginView,
                              MechanicMeView)
@@ -90,6 +91,8 @@ urlpatterns = [
     path("mechanics/", MechanicListView.as_view(), name="mechanic-list"),
     path("mechanics/<uuid:pk>/", MechanicDetailView.as_view(), name="mechanic-detail"),
     path("dashboard/summary/", DashboardSummaryView.as_view(), name="dashboard-summary"),
+    # 14 Dec 2026 — "Perlu tindakan Anda": estimates to approve, WOs to close.
+    path("dashboard/action-items/", DashboardActionItemsView.as_view(), name="dashboard-action-items"),
 
     # 13 Dec 2026 — mechanic phone + PIN login (apps/workorders/
     # mechanic_views.py). Owner side: turn a mechanic's login on/off,
