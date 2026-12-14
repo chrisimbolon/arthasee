@@ -11,6 +11,8 @@ import {
 import { Customer, customersApi, Vehicle, vehiclesApi } from "@/lib/api/service";
 import { ActiveJob, activeJobsApi, dashboardApi, DashboardSummary } from "@/lib/api/workorders";
 import { READINESS_ACTION_HREF, READINESS_ACTION_LABEL } from "@/lib/readiness";
+import ActionItemsCard from "@/components/dashboard/ActionItemsCard";
+import QuickActions from "@/components/dashboard/QuickActions";
 import RestockAlertCard from "@/components/inventory/RestockAlertCard";
 import {
   AlertTriangle, ArrowLeftRight, Car, CheckCircle2, Circle, Clock, Landmark, Layers,
@@ -279,14 +281,22 @@ export default function DashboardOverviewPage() {
     return <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--steel)" }}><Loader2 size={16} style={{ animation: "spin 1s linear infinite" }} /> Memuat…</div>;
   }
 
+  // 14 Dec 2026 — "Arthasee di HP": the page is a column of sections. On
+  // phones and the open Oppo N5 (< 1200 px) the .rk-sec--* classes reorder
+  // them the way Pak Made agreed: quick buttons, what waits for him, the
+  // work in the shop, then the money (globals.css, "Ringkasan"). Laptops keep
+  // the order below.
   return (
-    <div>
-      <h1 className="display" style={{ fontSize: 30, marginBottom: 4, textTransform: "none" }}>Ringkasan</h1>
-      <p style={{ color: "var(--steel)", fontSize: 14, marginBottom: 28 }}>Kondisi bengkel Anda hari ini.</p>
+    <div className="rk">
+      <h1 className="display rk-title" style={{ fontSize: 30, marginBottom: 4, textTransform: "none" }}>Ringkasan</h1>
+      <p className="rk-subtitle" style={{ color: "var(--steel)", fontSize: 14, marginBottom: 28 }}>Kondisi bengkel Anda hari ini.</p>
 
       <WorkshopReadinessBanner />
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 16, marginBottom: 24 }}>
+      <QuickActions />
+      <ActionItemsCard />
+
+      <div className="rk-sec--stats rk-stats" style={{ marginBottom: 24 }}>
         <div className="card">
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
             <Users size={18} style={{ color: "var(--workshop)" }} />
@@ -311,8 +321,8 @@ export default function DashboardOverviewPage() {
       </div>
 
       {!financialSummaryLoading && financialSummary && (
-        <>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 16, marginBottom: 16 }}>
+        <div className="rk-sec--money">
+          <div className="rk-grid-2" style={{ marginBottom: 16 }}>
             <div className="card" style={{ borderColor: toNumber(financialSummary.ar_overdue_total) > 0 ? "var(--hazard)" : "var(--line)" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
                 <Wallet size={18} style={{ color: "var(--workshop)" }} />
@@ -340,7 +350,7 @@ export default function DashboardOverviewPage() {
           </div>
 
           {(financialSummary.ar_overdue_invoices.length > 0 || financialSummary.ap_due_soon_invoices.length > 0) && (
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 32 }}>
+            <div className="rk-grid-2" style={{ marginBottom: 32 }}>
               {financialSummary.ar_overdue_invoices.length > 0 && (
                 <div className="card" style={{ borderColor: "var(--danger)" }}>
                   <h2 style={{ fontSize: 14.5, fontWeight: 700, marginBottom: 12, display: "flex", alignItems: "center", gap: 7, color: "var(--danger)" }}>
@@ -379,12 +389,12 @@ export default function DashboardOverviewPage() {
               )}
             </div>
           )}
-        </>
+        </div>
       )}
 
       {/* 12 Dec 2026 — Stok Perlu Diisi (Made's notes): under Piutang / Utang,
           hidden when nothing needs restocking. Fetches on its own. */}
-      <RestockAlertCard />
+      <div className="rk-sec--restock"><RestockAlertCard /></div>
 
       {/* 1 Sep 2026 — Kas Harian. Made and Chris's own confirmed
           placement: same row-shape as the Piutang/Utang cards above
@@ -393,12 +403,12 @@ export default function DashboardOverviewPage() {
           the real thing — same "glance card + dedicated page" split
           already established for Laba Bersih below. */}
       {!cashActivityLoading && cashActivity && (
-        <div className="card" style={{ marginBottom: 32 }}>
+        <div className="card rk-sec--kas" style={{ marginBottom: 32 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14 }}>
             <ArrowLeftRight size={18} style={{ color: "var(--workshop)" }} />
             <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--steel)", textTransform: "uppercase" }}>Kas Hari Ini</span>
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 16 }}>
+          <div className="rk-kas-grid">
             <div>
               <div style={{ fontSize: 11, color: "var(--steel)", textTransform: "uppercase", marginBottom: 4 }}>Masuk</div>
               <div className="mono" style={{ fontSize: 20, fontWeight: 600, color: "var(--workshop)" }}>{formatRupiah(cashActivity.total_in)}</div>
@@ -407,7 +417,7 @@ export default function DashboardOverviewPage() {
               <div style={{ fontSize: 11, color: "var(--steel)", textTransform: "uppercase", marginBottom: 4 }}>Keluar</div>
               <div className="mono" style={{ fontSize: 20, fontWeight: 600, color: "var(--danger)" }}>{formatRupiah(cashActivity.total_out)}</div>
             </div>
-            <div>
+            <div className="rk-kas-net">
               <div style={{ fontSize: 11, color: "var(--steel)", textTransform: "uppercase", marginBottom: 4 }}>Bersih</div>
               <div className="mono" style={{ fontSize: 20, fontWeight: 600, color: toNumber(cashActivity.net_cash) < 0 ? "var(--danger)" : "var(--ink)" }}>
                 {formatRupiah(cashActivity.net_cash)}
@@ -428,7 +438,7 @@ export default function DashboardOverviewPage() {
           visible in the UI wherever gross_profit appears, not
           dropped just because this is a compact dashboard card. */}
       {!netProfitLoading && netProfit && (
-        <div className="card" style={{ marginBottom: 32 }}>
+        <div className="card rk-sec--laba" style={{ marginBottom: 32 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 4 }}>
             <TrendingUp size={18} style={{ color: "var(--workshop)" }} />
             <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--steel)", textTransform: "uppercase" }}>Laba Bersih (90 Hari Terakhir)</span>
@@ -442,7 +452,7 @@ export default function DashboardOverviewPage() {
           <DeltaCaption delta={netProfit.net_income_delta} />
           <p style={{ fontSize: 11, color: "var(--steel-lt)", marginTop: 8, marginBottom: 18 }}>{netProfit.current.gross_profit_note}</p>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, paddingTop: 16, borderTop: "1px solid var(--line)" }}>
+          <div className="rk-grid-fit" style={{ paddingTop: 16, borderTop: "1px solid var(--line)" }}>
             <div>
               <div style={{ fontSize: 11, color: "var(--steel)", textTransform: "uppercase", marginBottom: 4 }}>Pendapatan</div>
               <div className="mono" style={{ fontSize: 18, fontWeight: 600, marginBottom: 4 }}>{formatRupiah(netProfit.current.total_revenue)}</div>
@@ -461,9 +471,10 @@ export default function DashboardOverviewPage() {
         </div>
       )}
 
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+      <div className="rk-sec--ops">
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 14 }}>
         <h2 style={{ fontSize: 16, fontWeight: 700 }}>Operasional Bengkel</h2>
-        <div style={{ display: "flex", gap: 4 }}>
+        <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
           {(["today", "week", "month", "year"] as Period[]).map((p) => (
             <button
               key={p} onClick={() => setPeriod(p)}
@@ -482,7 +493,7 @@ export default function DashboardOverviewPage() {
         </div>
       ) : (
         <>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 16, marginBottom: 32 }}>
+          <div className="rk-stats" style={{ marginBottom: 32 }}>
             <div className="card">
               <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
                 <Wrench size={18} style={{ color: "var(--workshop)" }} />
@@ -547,6 +558,7 @@ export default function DashboardOverviewPage() {
           )}
         </>
       )}
+      </div>
 
       {/* Made's own 4 Aug request — a clean, at-a-glance view of every
           staged/heavy job and its CURRENT step, checkable from his
@@ -556,11 +568,11 @@ export default function DashboardOverviewPage() {
           desktop, stacks to one column under 640px — no fixed-width
           assumptions, matching Made's own explicit "responsive" ask. */}
       {!stagedJobsLoading && stagedJobs.length > 0 && (
-        <div className="card" style={{ marginBottom: 32 }}>
+        <div className="card rk-sec--staged" style={{ marginBottom: 32 }}>
           <h2 style={{ fontSize: 16, fontWeight: 700, marginBottom: 14, display: "flex", alignItems: "center", gap: 8 }}>
             <Layers size={16} style={{ color: "var(--workshop)" }} /> Pekerjaan Bertahap Aktif
           </h2>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 10 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(260px, 100%), 1fr))", gap: 10 }}>
             {stagedJobs.map((job) => (
               <Link
                 key={job.id} href={`/dashboard/work-order-detail?id=${job.id}`}
@@ -590,9 +602,23 @@ export default function DashboardOverviewPage() {
       )}
 
       {dueVehicles.length > 0 && (
-        <div className="card">
+        <div className="card rk-sec--due">
           <h2 style={{ fontSize: 16, fontWeight: 700, marginBottom: 14 }}>Kendaraan yang harus segera servis</h2>
-          <table className="data-table">
+          {/* 14 Dec 2026 — phones get one line per car instead of the table. */}
+          <ul className="rk-due-list">
+            {dueVehicles.map((v) => (
+              <li key={v.id}>
+                <Link href={`/dashboard/vehicle-detail?id=${v.id}`} className="rk-due-row">
+                  <span style={{ minWidth: 0, flex: 1 }}>
+                    <span className="mono" style={{ display: "block", fontWeight: 600, color: "var(--rust)" }}>{v.plate_number}</span>
+                    <span className="rk-due-sub">{[v.model, v.customer_name].filter(Boolean).join(" · ")}</span>
+                  </span>
+                  <span className="mono" style={{ fontSize: 13, color: "var(--steel)", whiteSpace: "nowrap" }}>{v.current_odometer_km.toLocaleString("id-ID")} km</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <table className="data-table rk-due-table">
             <thead>
               <tr><th>Plat</th><th>Model</th><th>Pelanggan</th><th>KM Sekarang</th></tr>
             </thead>
