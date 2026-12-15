@@ -6,7 +6,7 @@ from datetime import date, timedelta
 from apps.accounting.services.readiness import readiness_block_response
 from apps.core.views import TenantScopedAPIView
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework import status
@@ -137,6 +137,15 @@ class WorkOrderMasterListView(TenantScopedAPIView):
         status_filter = request.query_params.get("status")
         if status_filter in dict(WorkOrder.STATUS_CHOICES):
             orders = orders.filter(status=status_filter)
+        elif status_filter == "ACTIVE":
+            # 15 Dec 2026 — "Aktif" (phone: WO Aktif / Foto ke WO): every
+            # WO still in the shop — Antrean, Dikerjakan and QC together.
+            orders = orders.filter(status__in=OPEN_STATUSES)
+
+        # 15 Dec 2026 — photo count per WO, for the phone list (one query,
+        # not one per row). distinct=True guards against any future join
+        # multiplying rows.
+        orders = orders.annotate(photo_count=Count("photos", distinct=True))
 
         search = request.query_params.get("search")
         if search:
@@ -170,6 +179,8 @@ class WorkOrderMasterListView(TenantScopedAPIView):
             "assigned_to_name": wo.assigned_to.name if wo.assigned_to else None,
             "status": wo.status,
             "payment_status": invoice.status if invoice else None,
+            # Annotated by get(); 0 for a WO serialized on its own.
+            "photo_count": getattr(wo, "photo_count", 0),
         }
 
 class WorkOrderDetailView(TenantScopedAPIView):
