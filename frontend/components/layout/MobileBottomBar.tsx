@@ -43,6 +43,9 @@ function useTyping(): boolean {
 
 const HOME = NAV.find((n) => n.href === "/dashboard")!;
 const WORK = NAV.find((n) => n.href === "/dashboard/active-jobs")!;
+// 15 Dec 2026 — on the phone, Work Order opens the Aktif tab (the cars in
+// the shop now); the full history is one tap away on Semua.
+const WORK_PHONE_HREF = "/dashboard/active-jobs?status=aktif";
 
 export default function MobileBottomBar({ onOpenMenu, menuOpen }: { onOpenMenu: () => void; menuOpen: boolean }) {
   const pathname = usePathname();
@@ -51,14 +54,14 @@ export default function MobileBottomBar({ onOpenMenu, menuOpen }: { onOpenMenu: 
   const kasActive = normalizePath(pathname) === KAS_HARIAN_HREF;
 
   const tabs = [
-    { item: HOME, label: HOME.label, active: isNavActive(HOME, pathname), Icon: HOME.icon },
-    { item: WORK, label: WORK.short ?? WORK.label, active: isNavActive(WORK, pathname), Icon: WORK.icon },
+    { item: HOME, href: HOME.href, label: HOME.label, active: isNavActive(HOME, pathname), Icon: HOME.icon },
+    { item: WORK, href: WORK_PHONE_HREF, label: WORK.short ?? WORK.label, active: isNavActive(WORK, pathname), Icon: WORK.icon },
   ];
 
   return (
     <nav className={`m-bottom${typing ? " m-bottom--hidden" : ""}`} aria-label="Menu cepat">
-      {tabs.map(({ item, label, active, Icon }) => (
-        <Link key={item.href} href={item.href} className="m-tab" aria-current={active ? "page" : undefined}>
+      {tabs.map(({ item, href, label, active, Icon }) => (
+        <Link key={item.href} href={href} className="m-tab" aria-current={active ? "page" : undefined}>
           <span className="m-tab-icon">
             <Icon size={22} aria-hidden="true" />
             {item.badge && <NavBadge kind={item.badge} count={counts[item.badge]} compact />}
