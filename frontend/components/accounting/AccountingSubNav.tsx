@@ -4,6 +4,7 @@
 // =============================================================================
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useRef } from "react";
 
 // Task 5.2 — /journal now exists, extending the list per the comment
 // this file shipped with in Task 5.1.
@@ -45,14 +46,24 @@ const SUBNAV = [
 
 export default function AccountingSubNav() {
   const pathname = usePathname();
+  // 15 Dec 2026 ("uang di HP") — ten tabs don't fit a phone (or the Oppo N5
+  // open): the row scrolls sideways (.subnav-row in globals.css) and the
+  // current tab is brought into view. Trailing slash tolerated, so the
+  // current tab is found however the page was reached.
+  const current = pathname && pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
+  const activeRef = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    activeRef.current?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [current]);
 
   return (
-    <div style={{ display: "flex", gap: 20, marginBottom: 24, borderBottom: "1px solid var(--line)" }}>
+    <div className="subnav-row" style={{ display: "flex", gap: 20, marginBottom: 24, borderBottom: "1px solid var(--line)" }}>
       {SUBNAV.map((item) => {
-        const active = pathname === item.href;
+        const active = current === item.href;
         return (
           <Link
             key={item.href}
+            ref={active ? activeRef : undefined}
             href={item.href}
             // 11 Dec 2026 — colours, hover and the selected underline come
             // from .subnav-tab in globals.css; only layout stays inline.

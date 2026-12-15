@@ -24,14 +24,26 @@
 // filtering bug when it wasn't one. daily_cash_activity() already
 // returns posting_date on every row; this was a display gap, not a
 // backend gap.
+//
+// 15 Dec 2026 ("uang di HP", Phase 4) — on phones (< 700 px):
+//   - ‹ › steps a day back / forward next to the date, "Hari ini" jumps back
+//   - Arus Kas Bersih first and large, Masuk / Keluar side by side under it
+//   - the filter tabs scroll sideways instead of stacking
+//   - one list; tapping a row opens its detail in a sheet (the side panel
+//     is a laptop thing)
+//   - "Catat Pembayaran" button — straight to the unpaid invoices
+// Laptops look exactly as before, plus the ‹ › day buttons.
 import AccountingSubNav from "@/components/accounting/AccountingSubNav";
+import Sheet from "@/components/ui/Sheet";
+import { useViewportMode } from "@/lib/viewport";
 import {
   accountingApi, DailyCashActivityDirection, DailyCashActivityResponse,
   DailyCashActivityRow,
 } from "@/lib/api/accounting";
 import {
-  ArrowDownCircle, ArrowLeftRight, ArrowUpCircle, Loader2, Search,
+  ArrowDownCircle, ArrowLeftRight, ArrowUpCircle, ChevronLeft, ChevronRight, Loader2, Plus, Search,
 } from "lucide-react";
+import Link from "next/link";
 import { ChangeEvent, useEffect, useMemo, useState } from "react";
 
 function toNumber(value: string | number): number {
@@ -46,6 +58,22 @@ function formatRupiah(value: string | number): string {
 
 function formatTime(iso: string): string {
   return new Date(iso).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+}
+
+// A calendar day moved by `days`, on the phone's own calendar (never via
+// UTC: at 06.00 WIB the UTC date is still yesterday).
+function shiftISO(iso: string, days: number): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  const date = new Date(y, m - 1, d + days);
+  const yy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, "0");
+  const dd = String(date.getDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
+}
+
+function dayLabel(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long" });
 }
 
 function todayISO(): string {
@@ -78,7 +106,74 @@ function activityTitle(row: DailyCashActivityRow): string {
   return row.memo || row.category;
 }
 
+function ActivityDetail({ selected }: { selected: DailyCashActivityRow }) {
+  return (
+    <>
+      <div style={{ fontSize: 11, color: "var(--steel)", textTransform: "uppercase", marginBottom: 6 }}>Status &amp; Waktu</div>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 13, marginBottom: 4 }}>
+        <span style={{ color: "var(--steel)" }}>No. Entri</span>
+        <span className="mono">{selected.entry_number}</span>
+      </div>
+      {/* 2 Sep 2026 — real UX fix: this used to show only
+          created_at (when the DB row was actually
+          inserted) under the bare label "Waktu," easily
+          mistaken for the transaction date the entry is
+          actually filed under (posting_date — the real
+          field this whole page filters by). For backdated
+          or test data the two can genuinely differ.
+          Showing both, clearly labeled, matches what's
+          already returned by daily_cash_activity() and
+          removes the ambiguity rather than picking one
+          and hiding the other. */}
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 13, marginBottom: 4 }}>
+        <span style={{ color: "var(--steel)" }}>Tanggal Transaksi</span>
+        <span>{new Date(selected.posting_date).toLocaleDateString("id-ID")}</span>
+      </div>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 12, marginBottom: 14, color: "var(--steel)" }}>
+        <span>Dicatat pada</span>
+        <span>{new Date(selected.created_at).toLocaleString("id-ID")}</span>
+      </div>
+
+      <div style={{ fontSize: 11, color: "var(--steel)", textTransform: "uppercase", marginBottom: 6 }}>
+        {selected.direction === "mutation" ? "Rincian Mutasi" : "Rincian Akun"}
+      </div>
+      {selected.direction === "mutation" ? (
+        <>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 13, marginBottom: 4 }}>
+            <span style={{ color: "var(--steel)" }}>Dari</span>
+            <span className="mono" style={{ textAlign: "right" }}>{selected.from_account_code} — {selected.from_account_name}</span>
+          </div>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 13, marginBottom: 14 }}>
+            <span style={{ color: "var(--steel)" }}>Ke</span>
+            <span className="mono" style={{ textAlign: "right" }}>{selected.to_account_code} — {selected.to_account_name}</span>
+          </div>
+        </>
+      ) : (
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 13, marginBottom: 14 }}>
+          <span style={{ color: "var(--steel)" }}>Akun</span>
+          <span className="mono" style={{ textAlign: "right" }}>{selected.account_code} — {selected.account_name}</span>
+        </div>
+      )}
+
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 14, borderTop: "1px solid var(--line)" }}>
+        <span style={{ fontSize: 14, fontWeight: 700 }}>Jumlah</span>
+        <span className="mono" style={{ fontSize: 18, fontWeight: 700 }}>{formatRupiah(selected.amount)}</span>
+      </div>
+
+      <Link
+        href="/dashboard/accounting/journal"
+        style={{ display: "inline-block", fontSize: 12, color: "var(--rust)", marginTop: 16 }}
+      >
+        Lihat entri lengkap di Jurnal →
+      </Link>
+    </>
+  );
+}
+
 export default function KasHarianPage() {
+  const narrow = useViewportMode() === "narrow";
+  // Phones: the tapped row's detail, in a sheet.
+  const [sheetRow, setSheetRow] = useState<DailyCashActivityRow | null>(null);
   const [date, setDate] = useState(todayISO());
   const [data, setData] = useState<DailyCashActivityResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -87,12 +182,18 @@ export default function KasHarianPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   useEffect(() => {
+    // 15 Dec 2026 — with ‹ › a few quick taps fire several requests; only
+    // the answer for the day now on screen may fill the page.
+    let current = true;
     setLoading(true);
+    setSheetRow(null);
     accountingApi.dailyCashActivity(date).then((d) => {
+      if (!current) return;
       setData(d);
       setSelectedId(d && d.activities.length > 0 ? d.activities[0].journal_entry_id : null);
       setLoading(false);
     });
+    return () => { current = false; };
   }, [date]);
 
   const filtered = useMemo(() => {
@@ -116,22 +217,42 @@ export default function KasHarianPage() {
 
   return (
     <div>
-      <h1 className="display" style={{ fontSize: 34 }}>Kas Harian</h1>
+      <h1 className="display kh-title" style={{ fontSize: 34 }}>Kas Harian</h1>
       <div style={{ color: "var(--steel)", fontSize: 14, marginTop: 4, marginBottom: 20 }}>
         Pantau seluruh pergerakan uang masuk dan keluar secara real-time tanpa pusing jurnal umum.
       </div>
 
       <AccountingSubNav />
 
-      <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 12, marginBottom: 20 }}>
-        <div>
+      <div className="kh-bar">
+        <div className="kh-date">
           <div className="label">Tanggal</div>
-          <input
-            type="date" className="input" value={date}
-            onChange={(e: ChangeEvent<HTMLInputElement>) => setDate(e.target.value)}
-          />
+          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <button type="button" className="btn-ghost kh-step" onClick={() => setDate((d) => shiftISO(d, -1))} aria-label="Hari sebelumnya">
+              <ChevronLeft size={18} aria-hidden="true" />
+            </button>
+            <input
+              type="date" className="input" value={date} max={todayISO()} aria-label="Tanggal"
+              onChange={(e: ChangeEvent<HTMLInputElement>) => { if (e.target.value) setDate(e.target.value); }}
+            />
+            <button
+              type="button" className="btn-ghost kh-step" onClick={() => setDate((d) => shiftISO(d, 1))}
+              disabled={date >= todayISO()} aria-label="Hari berikutnya"
+            >
+              <ChevronRight size={18} aria-hidden="true" />
+            </button>
+          </div>
+          <div className="kh-day">
+            {dayLabel(date)}
+            {date !== todayISO() && (
+              <button type="button" className="kh-today" onClick={() => setDate(todayISO())}>Hari ini</button>
+            )}
+          </div>
         </div>
-        <div style={{ position: "relative", minWidth: 240 }}>
+        <Link href="/dashboard/invoices?status=belum-lunas&untuk=bayar" className="btn-rust kh-pay">
+          <Plus size={16} aria-hidden="true" /> Catat Pembayaran
+        </Link>
+        <div className="kh-search" style={{ position: "relative", minWidth: 240 }}>
           <div className="label">&nbsp;</div>
           <Search size={14} style={{ position: "absolute", left: 10, top: 12, color: "var(--steel)" }} />
           <input
@@ -153,7 +274,7 @@ export default function KasHarianPage() {
         </div>
       ) : (
         <>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 16, marginBottom: 24 }}>
+          <div className="kh-sum">
             <div className="card">
               <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--steel)", textTransform: "uppercase", marginBottom: 8 }}>
                 Total Uang Masuk
@@ -172,7 +293,7 @@ export default function KasHarianPage() {
               </div>
               <div style={{ fontSize: 11.5, color: "var(--steel)", marginTop: 6 }}>{data.out_count} transaksi pengeluaran</div>
             </div>
-            <div className="card">
+            <div className="card kh-net">
               <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--steel)", textTransform: "uppercase", marginBottom: 8 }}>
                 Arus Kas Bersih (Net Cash)
               </div>
@@ -186,19 +307,20 @@ export default function KasHarianPage() {
             </div>
           </div>
 
-          <div style={{ display: "flex", gap: 10, marginBottom: 20, flexWrap: "wrap" }}>
+          <div className="kh-tabs">
             {TABS.map((t) => (
               <button
-                key={t.id}
+                key={t.id} type="button" aria-pressed={tab === t.id}
                 onClick={() => setTab(t.id)}
                 className={tab === t.id ? "btn-rust" : "btn-ghost"}
+                style={{ whiteSpace: "nowrap" }}
               >
                 {t.label(data)}
               </button>
             ))}
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1.6fr 1fr", gap: 20, alignItems: "start" }}>
+          <div className="kh-split">
             <div className="card" style={{ padding: 0, overflow: "hidden" }}>
               {filtered.length === 0 ? (
                 <div style={{ textAlign: "center", color: "var(--steel-lt)", fontSize: 13, padding: 32 }}>
@@ -213,11 +335,14 @@ export default function KasHarianPage() {
                     return (
                       <div
                         key={row.journal_entry_id}
-                        onClick={() => setSelectedId(row.journal_entry_id)}
+                        role="button" tabIndex={0}
+                        onClick={() => { setSelectedId(row.journal_entry_id); if (narrow) setSheetRow(row); }}
+                        onKeyDown={(e: React.KeyboardEvent<HTMLDivElement>) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelectedId(row.journal_entry_id); if (narrow) setSheetRow(row); } }}
+                        className="kh-row"
                         style={{
                           display: "flex", alignItems: "center", gap: 12, padding: "14px 16px",
                           borderBottom: "1px solid var(--line)", cursor: "pointer",
-                          background: isSelected ? "var(--paper-3)" : "transparent",
+                          background: isSelected && !narrow ? "var(--paper-3)" : "transparent",
                         }}
                       >
                         <DirectionIcon direction={row.direction} />
@@ -240,76 +365,26 @@ export default function KasHarianPage() {
               )}
             </div>
 
-            <div className="card">
+            <div className="card kh-detail">
               <div className="label" style={{ marginBottom: 12 }}>Detail Transaksi</div>
               {selected === null ? (
                 <div style={{ fontSize: 13, color: "var(--steel-lt)" }}>Pilih transaksi untuk melihat detail.</div>
               ) : (
                 <>
                   <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 14 }}>{activityTitle(selected)}</div>
-
-                  <div style={{ fontSize: 11, color: "var(--steel)", textTransform: "uppercase", marginBottom: 6 }}>Status &amp; Waktu</div>
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 4 }}>
-                    <span style={{ color: "var(--steel)" }}>No. Entri</span>
-                    <span className="mono">{selected.entry_number}</span>
-                  </div>
-                  {/* 2 Sep 2026 — real UX fix: this used to show only
-                      created_at (when the DB row was actually
-                      inserted) under the bare label "Waktu," easily
-                      mistaken for the transaction date the entry is
-                      actually filed under (posting_date — the real
-                      field this whole page filters by). For backdated
-                      or test data the two can genuinely differ.
-                      Showing both, clearly labeled, matches what's
-                      already returned by daily_cash_activity() and
-                      removes the ambiguity rather than picking one
-                      and hiding the other. */}
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 4 }}>
-                    <span style={{ color: "var(--steel)" }}>Tanggal Transaksi</span>
-                    <span>{new Date(selected.posting_date).toLocaleDateString("id-ID")}</span>
-                  </div>
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 14, color: "var(--steel)" }}>
-                    <span>Dicatat pada</span>
-                    <span>{new Date(selected.created_at).toLocaleString("id-ID")}</span>
-                  </div>
-
-                  <div style={{ fontSize: 11, color: "var(--steel)", textTransform: "uppercase", marginBottom: 6 }}>
-                    {selected.direction === "mutation" ? "Rincian Mutasi" : "Rincian Akun"}
-                  </div>
-                  {selected.direction === "mutation" ? (
-                    <>
-                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 4 }}>
-                        <span style={{ color: "var(--steel)" }}>Dari</span>
-                        <span className="mono">{selected.from_account_code} — {selected.from_account_name}</span>
-                      </div>
-                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 14 }}>
-                        <span style={{ color: "var(--steel)" }}>Ke</span>
-                        <span className="mono">{selected.to_account_code} — {selected.to_account_name}</span>
-                      </div>
-                    </>
-                  ) : (
-                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 14 }}>
-                      <span style={{ color: "var(--steel)" }}>Akun</span>
-                      <span className="mono">{selected.account_code} — {selected.account_name}</span>
-                    </div>
-                  )}
-
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 14, borderTop: "1px solid var(--line)" }}>
-                    <span style={{ fontSize: 14, fontWeight: 700 }}>Jumlah</span>
-                    <span className="mono" style={{ fontSize: 18, fontWeight: 700 }}>{formatRupiah(selected.amount)}</span>
-                  </div>
-
-                  <a
-                    href="/dashboard/accounting/journal"
-                    style={{ display: "inline-block", fontSize: 12, color: "var(--rust)", marginTop: 16 }}
-                  >
-                    Lihat entri lengkap di Jurnal →
-                  </a>
+                  <ActivityDetail selected={selected} />
                 </>
               )}
             </div>
           </div>
         </>
+      )}
+
+      {narrow && sheetRow && (
+        <Sheet title={activityTitle(sheetRow)} onClose={() => setSheetRow(null)}>
+          <ActivityDetail selected={sheetRow} />
+          <button type="button" className="sheet-cancel" onClick={() => setSheetRow(null)}>Tutup</button>
+        </Sheet>
       )}
     </div>
   );

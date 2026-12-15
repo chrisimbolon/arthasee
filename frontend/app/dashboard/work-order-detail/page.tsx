@@ -1215,7 +1215,10 @@ function WorkOrderDetailContent() {
             <button type="button" className="btn-ghost" disabled={busy} onClick={() => openSheet("cancel")}>Batalkan</button>
             {wo.status === "OPEN" && (
               <button type="button" className="btn-rust wod-actions-main" disabled={busy} onClick={() => advanceStatus("IN_PROGRESS")}>
-                Mulai WO #{wo.number} Sekarang
+                {/* 15 Dec 2026 — the short label on phones (the long one
+                    wrapped to two lines on Chris's iPhone 8 Plus). */}
+                <span className="wod-hide-narrow">Mulai WO #{wo.number} Sekarang</span>
+                <span className="wod-show-narrow">Mulai WO</span>
               </button>
             )}
             {wo.status === "IN_PROGRESS" && (
