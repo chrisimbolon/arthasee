@@ -8,17 +8,17 @@
 // button. Renders nothing when nothing is waiting, so most days the page
 // stays calm.
 //
-// Every button asks once more in a small sheet before anything happens
+// Every button asks once more in a small sheet (components/ui/Sheet) before anything happens
 // (agreed: one stray tap must never approve or close). The sheet shows what
 // is about to happen and offers "Lihat detail" for the full page. The actual
 // work goes through the existing endpoints, so every rule there still holds
 // (readiness gate, QC-only close, mechanic required, open accounting
 // period); their messages are shown as-is in the sheet.
 import { useActionItems } from "@/components/layout/ActionItemsContext";
+import Sheet, { sheetErrorFrom as errorText, SheetError } from "@/components/ui/Sheet";
 import { PendingEstimateItem, ReadyWorkOrderItem } from "@/lib/api/actionItems";
 import { estimatesApi } from "@/lib/api/estimates";
 import { workOrdersApi } from "@/lib/api/workorders";
-import { readinessBlockFromError } from "@/lib/readiness";
 import { AlertTriangle, CheckCircle2, ChevronRight, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -35,13 +35,6 @@ function localISODate(d = new Date()): string {
   const m = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
-}
-
-function errorText(err: unknown, headline: string): { headline: string; lines: string[] } {
-  const gate = readinessBlockFromError(err, headline);
-  if (gate) return { headline: gate.headline, lines: gate.blocks.map((b) => b.message) };
-  const apiMessage = (err as { response?: { data?: { message?: string } } } | null)?.response?.data?.message;
-  return { headline, lines: [apiMessage || "Coba lagi sebentar, atau buka halaman detailnya."] };
 }
 
 type Pending =
@@ -157,37 +150,7 @@ function ConfirmSheet({ pending, onCancel, onDone }: {
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ headline: string; lines: string[] } | null>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
   const busyRef = useRef(false);
-  const cancelRef = useRef(onCancel);
-  useEffect(() => { cancelRef.current = onCancel; }, [onCancel]);
-
-  useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    const { overflow } = document.body.style;
-    document.body.style.overflow = "hidden";
-    // Focus lands on the sheet itself, never on the confirm button (a held
-    // Enter from the button that opened it must not confirm), and not on a
-    // button either — iOS Safari would draw a focus ring round it.
-    panelRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !busyRef.current) { e.preventDefault(); cancelRef.current(); return; }
-      if (e.key !== "Tab" || !panelRef.current) return;
-      const items = Array.from(panelRef.current.querySelectorAll<HTMLElement>('a[href], button:not([disabled])'));
-      if (items.length === 0) return;
-      const first = items[0];
-      const last = items[items.length - 1];
-      const atStart = document.activeElement === first || document.activeElement === panelRef.current;
-      if (e.shiftKey && atStart) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = overflow;
-      if (opener && document.contains(opener)) opener.focus();
-    };
-  }, []);
 
   const isEstimate = pending.kind === "estimate";
   const item = pending.item;
@@ -226,14 +189,11 @@ function ConfirmSheet({ pending, onCancel, onDone }: {
   const zeroEstimate = pending.kind === "estimate" && Number(pending.item.total) === 0;
 
   return (
-    <div className="sheet-root">
-      <div className="sheet-scrim" onClick={() => { if (!busyRef.current) onCancel(); }} aria-hidden="true" />
-      <div ref={panelRef} className="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheet-title" tabIndex={-1}>
-        <div className="sheet-grip" aria-hidden="true" />
-        <h3 id="sheet-title" className="sheet-title">
-          {isEstimate ? <>Setujui estimasi <span className="mono">#{item.number}</span>?</> : <>Tutup WO <span className="mono">#{item.number}</span>?</>}
-        </h3>
-
+    <Sheet
+      busy={busy}
+      onClose={onCancel}
+      title={isEstimate ? <>Setujui estimasi <span className="mono">#{item.number}</span>?</> : <>Tutup WO <span className="mono">#{item.number}</span>?</>}
+    >
         <dl className="sheet-facts">
           <div><dt>Kendaraan</dt><dd><span className="mono">{item.vehicle_plate}</span>{item.vehicle_model ? ` · ${item.vehicle_model}` : ""}</dd></div>
           <div><dt>Pelanggan</dt><dd>{item.customer_name || "—"}</dd></div>
@@ -256,12 +216,7 @@ function ConfirmSheet({ pending, onCancel, onDone }: {
           <p className="sheet-warn"><AlertTriangle size={15} aria-hidden="true" /> Estimasi ini belum punya item (Rp 0).</p>
         )}
 
-        {error && (
-          <div className="sheet-error" role="alert">
-            <strong>{error.headline}</strong>
-            {error.lines.map((l, i) => <div key={i}>{l}</div>)}
-          </div>
-        )}
+        <SheetError error={error} />
 
         <div className="sheet-actions">
           <Link href={detailHref} className="btn-ghost sheet-btn" aria-disabled={busy} tabIndex={busy ? -1 : undefined}>
@@ -273,7 +228,6 @@ function ConfirmSheet({ pending, onCancel, onDone }: {
           </button>
         </div>
         <button type="button" className="sheet-cancel" onClick={onCancel} disabled={busy}>Batal</button>
-      </div>
-    </div>
+    </Sheet>
   );
 }
