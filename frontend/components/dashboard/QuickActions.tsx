@@ -13,8 +13,9 @@ import Link from "next/link";
 export default function QuickActions() {
   return (
     <nav className="rk-quick" aria-label="Aksi cepat">
-      {/* Payments are recorded on the invoice — Penjualan lists them. */}
-      <Link href="/dashboard/invoices" className="rk-quick-btn rk-quick-btn--primary">
+      {/* Payments are recorded on the invoice. 15 Dec 2026 (Phase 4): opens
+          the unpaid invoices; tapping one opens its payment form. */}
+      <Link href="/dashboard/invoices?status=belum-lunas&untuk=bayar" className="rk-quick-btn rk-quick-btn--primary">
         <Plus size={21} strokeWidth={2.2} aria-hidden="true" />
         Catat Bayar
       </Link>

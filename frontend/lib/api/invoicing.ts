@@ -104,7 +104,9 @@ export const invoicesApi = {
   // filtering fallback, since this is a real, potentially large,
   // shop-wide list, unlike a small per-org list like customersApi's
   // own client-side name filter.
-  async list(opts?: { status?: InvoiceStatus; overdue?: boolean; search?: string }): Promise<Invoice[]> {
+  // 15 Dec 2026 -- status "UNPAID" = Diterbitkan + Dibayar Sebagian: every
+  // invoice a payment can still be recorded against ("Catat Bayar").
+  async list(opts?: { status?: InvoiceStatus | "UNPAID"; overdue?: boolean; search?: string }): Promise<Invoice[]> {
     const { data } = await api.get("/api/invoices/", {
       params: {
         status: opts?.status,

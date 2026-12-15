@@ -16,6 +16,7 @@
 // single overwritable field.
 // =============================================================================
 import ReadinessBlockNotice from "@/components/readiness/ReadinessBlockNotice";
+import Sheet, { SheetError, sheetErrorFrom, SheetErrorValue } from "@/components/ui/Sheet";
 import JasaSearchInput, { priceLabel } from "@/components/service/JasaSearchInput";
 import { Invoice, InvoiceStatus, invoicesApi } from "@/lib/api/invoicing";
 import { organizationsApi } from "@/lib/api/organizations";
@@ -25,7 +26,7 @@ import { ReadinessBlockedError, readinessBlockFromError } from "@/lib/readiness"
 import { ArrowLeft, Check, Download, Loader2, Pencil, Plus, Printer, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 
 const STATUS_LABEL: Record<InvoiceStatus, string> = {
   DRAFT: "Draf", ISSUED: "Diterbitkan", PARTIALLY_PAID: "Dibayar Sebagian", PAID: "Lunas", CANCELLED: "Dibatalkan",
@@ -454,6 +455,10 @@ function InvoiceDetailContent() {
   // PPh 23 directly at this payment and issues a Bukti Potong.
   const [pph23WithheldAmount, setPph23WithheldAmount] = useState("");
   const [submittingPayment, setSubmittingPayment] = useState(false);
+  // 15 Dec 2026 ("uang di HP") — Batalkan asks once more (it used to act on
+  // the first click; on a phone that is one stray thumb).
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [cancelError, setCancelError] = useState<SheetErrorValue | null>(null);
 
   const load = () =>
     invoicesApi.get(invoiceId)
@@ -508,6 +513,42 @@ function InvoiceDetailContent() {
     setError(null);
     setBlocked(null);
     setShowPaymentForm(true);
+  };
+
+  // 15 Dec 2026 — "Catat Bayar" (Ringkasan / Kas on the phone) lands here
+  // with #bayar: open the payment form once the invoice is in, and bring
+  // it into view. Only for an invoice that can take a payment; only once.
+  const openedFromHash = useRef(false);
+  useEffect(() => {
+    if (!invoice || openedFromHash.current || typeof window === "undefined" || window.location.hash !== "#bayar") return;
+    openedFromHash.current = true;
+    if (invoice.status !== "ISSUED" && invoice.status !== "PARTIALLY_PAID") return;
+    scrollToForm.current = true;
+    openPaymentForm();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [invoice]);
+  // The form exists only after the render that openPaymentForm() causes —
+  // scroll once it is on the page.
+  const scrollToForm = useRef(false);
+  useEffect(() => {
+    if (!showPaymentForm || !scrollToForm.current) return;
+    scrollToForm.current = false;
+    const id = window.requestAnimationFrame(() => document.getElementById("bayar")?.scrollIntoView({ block: "start" }));
+    return () => window.cancelAnimationFrame(id);
+  }, [showPaymentForm]);
+
+  const cancelInvoice = async () => {
+    if (!invoice || updating) return;
+    setUpdating(true); setCancelError(null);
+    try {
+      const updated = await invoicesApi.updateStatus(invoice.id, "CANCELLED");
+      setInvoice(updated);
+      setConfirmCancel(false);
+    } catch (err) {
+      setCancelError(sheetErrorFrom(err, "Invoice belum dapat dibatalkan."));
+    } finally {
+      setUpdating(false);
+    }
   };
 
   // 9 Oct 2026 — PPh 23 + PPh Final UMKM patch, Decision #1: only
@@ -621,15 +662,15 @@ function InvoiceDetailContent() {
         }
       `}</style>
 
-      <div className="no-print" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18 }}>
+      <div className="no-print wod-top">
         <Link href={`/dashboard/vehicle-detail?id=${invoice.vehicle_id}`} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13.5, color: "var(--steel)" }}>
           <ArrowLeft size={14} /> Kembali
         </Link>
-        <div style={{ display: "flex", gap: 8 }}>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {invoice.status === "PAID" && (
             <button className="btn-ghost" onClick={handleDownloadPdf} disabled={downloadingPdf}>
               {downloadingPdf ? <Loader2 size={15} style={{ animation: "spin 1s linear infinite" }} /> : <Download size={15} />}
-              Download PDF
+              <span><span className="wod-hide-narrow">Download </span>PDF</span>
             </button>
           )}
           <button className="btn-rust" onClick={() => window.print()}>
@@ -642,8 +683,11 @@ function InvoiceDetailContent() {
       {blocked && <ReadinessBlockNotice blocked={blocked} />}
       {error && <div className="no-print" style={{ background: "var(--danger-light)", color: "var(--danger)", padding: "9px 12px", borderRadius: 5, fontSize: 13, marginBottom: 14 }}>{error}</div>}
 
-      <div className="card" style={{ maxWidth: 720, margin: "0 auto", padding: 40 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 28 }}>
+      {/* 15 Dec 2026 — est-doc / est-grid-3: narrower padding, two columns and
+          wrapping tables on a phone screen only ("screen" media) — print is
+          untouched. */}
+      <div className="card est-doc" style={{ maxWidth: 720, margin: "0 auto", padding: 40 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap", marginBottom: 28 }}>
           <div>
             <div className="display" style={{ fontSize: 22 }}>{orgName || "Arthasee"}</div>
             {orgAddress && (
@@ -680,7 +724,7 @@ function InvoiceDetailContent() {
           </div>
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 16, marginBottom: 28, paddingBottom: 20, borderBottom: "1px solid var(--line)" }}>
+        <div className="est-grid-3" style={{ marginBottom: 28, paddingBottom: 20, borderBottom: "1px solid var(--line)" }}>
           <div>
             <div style={{ fontSize: 11, color: "var(--steel)", textTransform: "uppercase" }}>Pelanggan</div>
             <div style={{ fontSize: 15, fontWeight: 600 }}>{invoice.customer_name_snapshot}</div>
@@ -758,7 +802,7 @@ function InvoiceDetailContent() {
         })()}
 
         <div style={{ display: "flex", justifyContent: "flex-end" }}>
-          <div style={{ width: 260 }}>
+          <div style={{ width: 260, maxWidth: "100%" }}>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13.5, marginBottom: 6 }}>
               <span style={{ color: "var(--steel)" }}>Subtotal</span>
               <span className="mono">{money(invoice.subtotal)}</span>
@@ -863,19 +907,33 @@ function InvoiceDetailContent() {
           so the common "pay it all off" case is still a two-click
           action (open, then Simpan), not a burdensome form fill. */}
       {showPaymentForm && (invoice.status === "ISSUED" || invoice.status === "PARTIALLY_PAID") && (
-        <div className="no-print card" style={{ maxWidth: 720, margin: "18px auto 0", padding: 20 }}>
-          <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 14 }}>Catat Pembayaran</div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 14 }}>
+        // id="bayar": "Catat Bayar" lands here. inv-pay: on a phone the
+        // form gets big fields and its buttons stay in reach (globals.css).
+        <div className="no-print card inv-pay" id="bayar" style={{ maxWidth: 720, margin: "18px auto 0", padding: 20 }}>
+          <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 4 }}>Catat Pembayaran</div>
+          <div style={{ fontSize: 12.5, color: "var(--steel)", marginBottom: 14 }}>
+            {invoice.number} · {invoice.customer_name_snapshot} · <span className="mono">{invoice.license_plate_snapshot}</span>
+          </div>
+          <div className="wod-grid-2" style={{ marginBottom: 14 }}>
             <div>
               <label style={{ fontSize: 11.5, color: "var(--steel)", textTransform: "uppercase" }}>Jumlah</label>
               <input
-                type="number" className="mono" value={paymentAmount}
-                onChange={(e) => setPaymentAmount(e.target.value)}
+                type="number" inputMode="decimal" min={0} className="mono inv-pay-amount" value={paymentAmount}
+                onChange={(e) => setPaymentAmount(e.target.value)} aria-label="Jumlah pembayaran"
                 style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 5, marginTop: 4, boxSizing: "border-box" }}
               />
               <div style={{ fontSize: 11, color: "var(--steel)", marginTop: 4 }}>
                 Sisa tagihan saat ini: {money(invoice.balance_due)}
               </div>
+              {/* 15 Dec 2026 — what the number typed above reads as, so a
+                  missing or extra zero is seen before Simpan. */}
+              {paymentAmount && Number(paymentAmount) > 0 && (
+                <div className="mono" style={{ fontSize: 12.5, marginTop: 4, color: Number(paymentAmount) > Number(invoice.balance_due) ? "var(--danger)" : "var(--workshop)" }}>
+                  = {money(paymentAmount)}
+                  {Number(paymentAmount) > Number(invoice.balance_due) && " — melebihi sisa tagihan"}
+                  {Number(paymentAmount) === Number(invoice.balance_due) && " — lunas"}
+                </div>
+              )}
             </div>
             <div>
               <label style={{ fontSize: 11.5, color: "var(--steel)", textTransform: "uppercase" }}>Metode</label>
@@ -906,7 +964,7 @@ function InvoiceDetailContent() {
                 PPh 23 Dipotong (opsional)
               </label>
               <input
-                type="number" min={0} step="0.01" value={pph23WithheldAmount}
+                type="number" inputMode="decimal" min={0} step="0.01" value={pph23WithheldAmount}
                 onChange={(e) => setPph23WithheldAmount(e.target.value)}
                 placeholder="0"
                 style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 5, marginTop: 4, boxSizing: "border-box" }}
@@ -916,7 +974,7 @@ function InvoiceDetailContent() {
               </div>
             </div>
           )}
-          <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+          <div className="inv-pay-actions">
             <button className="btn-ghost" disabled={submittingPayment} onClick={() => setShowPaymentForm(false)}>Batal</button>
             <button
               className="btn-rust" disabled={submittingPayment || !paymentAmount || Number(paymentAmount) <= 0}
@@ -937,15 +995,20 @@ function InvoiceDetailContent() {
         </div>
       )}
 
-      <div className="no-print" style={{ maxWidth: 720, margin: "18px auto 0", display: "flex", gap: 10, justifyContent: "center" }}>
+      {/* 15 Dec 2026 — wod-actions: on phones this bar stays at the bottom
+          of the screen (same as the Work Order page); hidden while the
+          payment form is open, which has its own buttons. */}
+      {!showPaymentForm && (invoice.status === "DRAFT" || invoice.status === "ISSUED" || invoice.status === "PARTIALLY_PAID") && (
+      <div className="no-print wod-actions inv-actions">
+      <div className="wod-actions-row" style={{ justifyContent: "center" }}>
         {invoice.status === "DRAFT" && (
-          <button className="btn-rust" disabled={updating || partPending} onClick={() => changeStatus("ISSUED")}
+          <button className="btn-rust wod-actions-main" disabled={updating || partPending} onClick={() => changeStatus("ISSUED")}
             title={partPending ? "Selesaikan atau batalkan pengembalian / tidak ditagih part dulu" : undefined}>
             Terbitkan Invoice
           </button>
         )}
         {(invoice.status === "ISSUED" || invoice.status === "PARTIALLY_PAID") && !showPaymentForm && (
-          <button className="btn-rust" disabled={updating} onClick={openPaymentForm}>Catat Pembayaran</button>
+          <button className="btn-rust wod-actions-main" disabled={updating} onClick={openPaymentForm}>Catat Pembayaran</button>
         )}
         {/* 15 Sep 2026 -- PARTIALLY_PAID joins this gate too, but a
             partially-paid invoice always has payments.length > 0 by
@@ -963,7 +1026,7 @@ function InvoiceDetailContent() {
         {(invoice.status === "DRAFT" || invoice.status === "ISSUED" || invoice.status === "PARTIALLY_PAID") && (
           <button
             className="btn-ghost" disabled={updating || payments.length > 0}
-            onClick={() => changeStatus("CANCELLED")}
+            onClick={() => { setCancelError(null); setConfirmCancel(true); }}
             // Proactive disable, mirroring the same "backend is the
             // real enforcement, frontend just disables proactively"
             // split already established elsewhere in this app (see
@@ -976,6 +1039,30 @@ function InvoiceDetailContent() {
           </button>
         )}
       </div>
+      </div>
+      )}
+
+      {confirmCancel && (
+        <Sheet
+          busy={updating} onClose={() => setConfirmCancel(false)}
+          title={<>Batalkan invoice <span className="mono">{invoice.number}</span>?</>}
+        >
+          <dl className="sheet-facts">
+            <div><dt>Pelanggan</dt><dd>{invoice.customer_name_snapshot}</dd></div>
+            <div><dt>Plat</dt><dd className="mono">{invoice.license_plate_snapshot}</dd></div>
+            <div><dt>Total</dt><dd className="mono" style={{ fontWeight: 600 }}>{money(invoice.total)}</dd></div>
+          </dl>
+          <p className="sheet-note">Invoice yang dibatalkan tidak bisa diterbitkan atau dibayar lagi.</p>
+          <SheetError error={cancelError} />
+          <div className="sheet-actions">
+            <button type="button" className="btn-danger-solid sheet-btn" onClick={cancelInvoice} disabled={updating}>
+              {updating && <Loader2 size={16} style={{ animation: "spin 1s linear infinite" }} aria-hidden="true" />}
+              Ya, batalkan invoice
+            </button>
+          </div>
+          <button type="button" className="sheet-cancel" onClick={() => setConfirmCancel(false)} disabled={updating}>Tidak, kembali</button>
+        </Sheet>
+      )}
     </div>
   );
 }
