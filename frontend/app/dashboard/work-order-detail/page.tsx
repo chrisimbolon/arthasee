@@ -4,9 +4,11 @@
 // Same query-param pattern as vehicle-detail/invoice-detail — static
 // export needs every route's HTML identical regardless of ?id= value.
 // =============================================================================
+import { useActionItems } from "@/components/layout/ActionItemsContext";
 import WorkOrderPhotosPanel from "@/components/photos/WorkOrderPhotosPanel";
 import ReadinessBlockNotice from "@/components/readiness/ReadinessBlockNotice";
 import JasaSearchInput from "@/components/service/JasaSearchInput";
+import Sheet, { SheetError, sheetErrorFrom, SheetErrorValue } from "@/components/ui/Sheet";
 import { Part, ServiceItem, partsApi, serviceItemsApi } from "@/lib/api/service";
 import { TrackingLink, trackingLinksApi } from "@/lib/api/tracking";
 import {
@@ -21,7 +23,7 @@ import {
 } from "@/lib/api/workorders";
 import { todayISO } from "@/lib/format";
 import { ReadinessBlockedError, readinessBlockFromError } from "@/lib/readiness";
-import { AlertTriangle, ArrowLeft, Check, Copy, Download, Link2, Loader2, Pencil, Plus, Printer, Trash2, XCircle } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Camera, Check, Copy, Download, Link2, Loader2, Pencil, Plus, Printer, Trash2, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
@@ -117,7 +119,7 @@ function IntakeCard({ wo, mechanics, onUpdated }: { wo: WorkOrder; mechanics: Me
     return (
       <div className="card" style={{ marginBottom: 20 }}>
         <div style={{ fontSize: 11.5, color: "var(--steel)", textTransform: "uppercase", marginBottom: 10 }}>Detail Intake</div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12 }}>
+        <div className="wod-grid-4">
           <div><div style={{ fontSize: 11.5, color: "var(--steel)" }}>KM Saat Masuk</div><div className="mono">{wo.odometer_km_intake ?? "—"}</div></div>
           <div><div style={{ fontSize: 11.5, color: "var(--steel)" }}>Diterima Oleh</div><div>{wo.received_by || "—"}</div></div>
           {/* Made's own explicit reason, 31 Jul: a specific mechanic
@@ -135,10 +137,10 @@ function IntakeCard({ wo, mechanics, onUpdated }: { wo: WorkOrder; mechanics: Me
     <div className="card" style={{ marginBottom: 20 }}>
       <div style={{ fontSize: 11.5, color: "var(--steel)", textTransform: "uppercase", marginBottom: 10 }}>Detail Intake</div>
       {error && <div style={{ background: "var(--danger-light)", color: "var(--danger)", padding: "9px 12px", borderRadius: 5, fontSize: 13, marginBottom: 14 }}>{error}</div>}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 12 }}>
+      <div className="wod-grid-2" style={{ marginBottom: 12 }}>
         <div>
           <label className="label">KM Saat Masuk</label>
-          <input className="input" type="number" min={0} value={form.odometer_km_intake} onChange={(e) => setForm({ ...form, odometer_km_intake: e.target.value })} />
+          <input className="input" type="number" inputMode="numeric" min={0} value={form.odometer_km_intake} onChange={(e) => setForm({ ...form, odometer_km_intake: e.target.value })} />
         </div>
         <div>
           <label className="label">Diterima Oleh</label>
@@ -296,6 +298,7 @@ function JobLineRow({ line, editable, canToggle, onToggle, onUpdated, compact }:
     <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
       <div style={{ display: "flex", alignItems: "center", gap: compact ? 8 : 10 }}>
         <button
+          className="jl-check"
           onClick={() => canCheck && onToggle(line.id)}
           disabled={!canCheck}
           title={
@@ -343,10 +346,10 @@ function JobLineRow({ line, editable, canToggle, onToggle, onUpdated, compact }:
         )}
         {canModify && (
           <div style={{ display: "flex", gap: 2, flexShrink: 0 }}>
-            <button onClick={startEdit} title="Ubah" style={{ background: "none", border: "none", cursor: "pointer", padding: 4, color: "var(--steel)", display: "flex" }}>
+            <button className="jl-icon" onClick={startEdit} title="Ubah" aria-label="Ubah item" style={{ background: "none", border: "none", cursor: "pointer", padding: 4, color: "var(--steel)", display: "flex" }}>
               <Pencil size={compact ? 12 : 13} />
             </button>
-            <button onClick={remove} title="Hapus" style={{ background: "none", border: "none", cursor: "pointer", padding: 4, color: "var(--steel)", display: "flex" }}>
+            <button className="jl-icon" onClick={remove} title="Hapus" aria-label="Hapus item" style={{ background: "none", border: "none", cursor: "pointer", padding: 4, color: "var(--steel)", display: "flex" }}>
               <Trash2 size={compact ? 12 : 13} />
             </button>
           </div>
@@ -441,15 +444,17 @@ function TrackingLinksSection({ workOrderId }: { workOrderId: string }) {
                 {link.view_count === 0 ? "Belum dilihat" : `Dilihat ${link.view_count}×`}
               </span>
               <button
+                className="jl-icon"
                 onClick={() => handleCopy(link)}
-                title="Salin link"
+                title="Salin link" aria-label="Salin link"
                 style={{ background: "none", border: "none", cursor: "pointer", padding: 4, color: copiedId === link.id ? "#2e7d4f" : "var(--steel)", display: "flex", flexShrink: 0 }}
               >
                 <Copy size={14} />
               </button>
               <button
+                className="jl-icon"
                 onClick={() => handleRevoke(link)}
-                title="Cabut link"
+                title="Cabut link" aria-label="Cabut link"
                 style={{ background: "none", border: "none", cursor: "pointer", padding: 4, color: "var(--steel)", display: "flex", flexShrink: 0 }}
               >
                 <XCircle size={14} />
@@ -816,7 +821,7 @@ function JobLinesSection({ wo, serviceItems, onUpdated }: { wo: WorkOrder; servi
         ))}
       </div>
       {editable && (
-        <div style={{ display: "flex", gap: 8 }}>
+        <div className="wod-add-row">
           <JasaSearchInput
             style={{ flex: 1 }} placeholder="Deskripsi pekerjaan — ketik untuk cari di Daftar Jasa"
             value={desc} items={serviceItems} showPrices={false}
@@ -897,7 +902,7 @@ function MaterialLinesSection({ wo, catalog, onUpdated }: { wo: WorkOrder; catal
                 (Made, 12 Sep note). The Rp column showed the part's COST. */}
             <span style={{ display: "flex", alignItems: "center", gap: 10 }}>
               {editable && (
-                <button onClick={() => removeLine(line.id)} style={{ background: "none", border: "none", display: "flex", color: "var(--steel)" }}>
+                <button className="jl-icon" onClick={() => removeLine(line.id)} aria-label={`Hapus ${line.part_name}`} style={{ background: "none", border: "none", display: "flex", color: "var(--steel)", cursor: "pointer" }}>
                   <Trash2 size={14} />
                 </button>
               )}
@@ -906,12 +911,12 @@ function MaterialLinesSection({ wo, catalog, onUpdated }: { wo: WorkOrder; catal
         ))}
       </div>
       {editable && (
-        <div style={{ display: "flex", gap: 8 }}>
-          <select className="input" style={{ flex: 1 }} value={partId} onChange={(e) => setPartId(e.target.value)}>
+        <div className="wod-add-row">
+          <select className="input wod-add-main" value={partId} onChange={(e) => setPartId(e.target.value)}>
             <option value="">— Pilih Part —</option>
             {catalog.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.current_stock} {p.unit})</option>)}
           </select>
-          <input className="input" style={{ width: 90 }} type="number" min={0} step="0.01" placeholder="Jml" value={qty} onChange={(e) => setQty(e.target.value)} />
+          <input className="input" style={{ width: 90 }} type="number" inputMode="decimal" min={0} step="0.01" placeholder="Jml" value={qty} onChange={(e) => setQty(e.target.value)} />
           <button className="btn-ghost" style={{ fontSize: 12.5, padding: "6px 12px" }} onClick={addLine} disabled={saving}>
             <Plus size={13} /> Tambah
           </button>
@@ -930,13 +935,19 @@ function WorkOrderDetailContent() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // 20 Sep 2026 — the readiness gate's own 409 on closing a work order.
-  const [blocked, setBlocked] = useState<ReadinessBlockedError | null>(null);
   // 20 Sep 2026 — was new Date().toISOString().slice(0, 10): the UTC day, which reads
   // YESTERDAY between 00:00 and 07:00 WIB — and this date is what the job's cost posts
   // under (on the 1st of a month, the previous, possibly closed, period).
   const [closeDate, setCloseDate] = useState(() => todayISO());
   const [downloadingPdf, setDownloadingPdf] = useState(false);
+  // 15 Dec 2026 — "WO di HP": Selesaikan and Batalkan each ask once more in a
+  // sheet (components/ui/Sheet), on every screen. Batalkan used to act on
+  // the first click — on a phone that is one stray thumb from cancelling a
+  // job and returning its parts to stock. The readiness gate's reasons for
+  // a refused close now show inside the sheet, next to the button.
+  const [sheet, setSheet] = useState<null | "close" | "cancel">(null);
+  const [sheetError, setSheetError] = useState<SheetErrorValue | null>(null);
+  const { refresh: refreshActionItems } = useActionItems();
 
   const load = () => workOrdersApi.get(workOrderId).then(setWo).finally(() => setLoading(false));
   useEffect(() => { if (workOrderId) load(); }, [workOrderId]);
@@ -957,6 +968,7 @@ function WorkOrderDetailContent() {
     try {
       await workOrdersApi.updateStatus(workOrderId, status);
       load();
+      void refreshActionItems(true);   // QC adds a "siap ditutup" item
     } catch (err) {
       const apiMessage = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
       setError(apiMessage || "Gagal mengubah status.");
@@ -965,39 +977,53 @@ function WorkOrderDetailContent() {
     }
   };
 
+  const openSheet = (which: "close" | "cancel") => {
+    setSheetError(null);
+    if (which === "close") setCloseDate(todayISO());
+    setSheet(which);
+  };
+
+  // 20 Sep 2026 — closing is a readiness-gated action; 15 Dec 2026 — its
+  // reasons show inside the sheet, right where the person tapped.
   const handleClose = async () => {
-    setBusy(true); setError(null); setBlocked(null);
+    if (busy) return;   // a double tap must not send twice
+    setBusy(true); setSheetError(null);
     try {
       await workOrdersApi.close(workOrderId, closeDate);
+      setSheet(null);
       load();
+      void refreshActionItems(true);
     } catch (err) {
-      // 20 Sep 2026 — closing is a readiness-gated action. The notice renders at the top
-      // of the page and this button is far below it, so bring it into view — otherwise the
-      // person clicks, nothing visibly happens, and they click again.
-      const gate = readinessBlockFromError(err, "Work order belum dapat diselesaikan.");
-      if (gate) {
-        setBlocked(gate);
-        window.scrollTo({ top: 0, behavior: "smooth" });
-      } else {
-        const apiMessage = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
-        setError(apiMessage || "Gagal menyelesaikan work order.");
-      }
+      setSheetError(sheetErrorFrom(err, "Work order belum dapat diselesaikan."));
     } finally {
       setBusy(false);
     }
   };
 
   const handleCancel = async () => {
-    setBusy(true); setError(null);
+    if (busy) return;
+    setBusy(true); setSheetError(null);
     try {
       await workOrdersApi.cancel(workOrderId);
+      setSheet(null);
       load();
-    } catch {
-      setError("Gagal membatalkan work order.");
+      void refreshActionItems(true);
+    } catch (err) {
+      setSheetError(sheetErrorFrom(err, "Gagal membatalkan work order."));
     } finally {
       setBusy(false);
     }
   };
+
+  // 15 Dec 2026 — "Foto ke WO" lands here with #foto: once the page has
+  // drawn, bring the photos into view (the browser's own jump happens
+  // before the WO has loaded, when there is nothing to jump to yet).
+  const loaded = !!wo;
+  useEffect(() => {
+    if (!loaded || typeof window === "undefined" || window.location.hash !== "#foto") return;
+    const id = window.requestAnimationFrame(() => document.getElementById("foto")?.scrollIntoView({ block: "start" }));
+    return () => window.cancelAnimationFrame(id);
+  }, [loaded]);
 
   // Made's own confirmed answer, 1 Aug: an internal, no-price job
   // ticket for the mechanic, available the moment "Mulai Dikerjakan"
@@ -1066,8 +1092,8 @@ function WorkOrderDetailContent() {
   const allJobLinesDone = wo.job_lines.length > 0 && wo.job_lines.every((line) => line.is_done);
 
   return (
-    <div>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18 }}>
+    <div className="wod">
+      <div className="wod-top">
         <Link href={`/dashboard/vehicle-detail?id=${wo.vehicle}`} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13.5, color: "var(--steel)" }}>
           <ArrowLeft size={14} /> Kembali ke Kendaraan
         </Link>
@@ -1079,7 +1105,7 @@ function WorkOrderDetailContent() {
             disabled-with-tooltip here just keeps SA from hitting
             that error in the common case, same pattern as the PDF
             gate on estimate-detail. */}
-        <div style={{ display: "flex", gap: 8 }}>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button
             className="btn-ghost"
             onClick={handleDownloadPdf}
@@ -1087,7 +1113,7 @@ function WorkOrderDetailContent() {
             title={wo.status === "OPEN" ? "Tersedia setelah WO mulai dikerjakan" : undefined}
           >
             {downloadingPdf ? <Loader2 size={15} style={{ animation: "spin 1s linear infinite" }} /> : <Download size={15} />}
-            Download PDF
+            <span><span className="wod-hide-narrow">Download </span>PDF</span>
           </button>
           <button
             className="btn-rust"
@@ -1135,7 +1161,6 @@ function WorkOrderDetailContent() {
 
       <TrackingLinksSection workOrderId={wo.id} />
 
-      {blocked && <ReadinessBlockNotice blocked={blocked} />}
       {error && <div style={{ background: "var(--danger-light)", color: "var(--danger)", padding: "9px 12px", borderRadius: 5, fontSize: 13, marginBottom: 16 }}>{error}</div>}
 
       <IntakeCard wo={wo} mechanics={mechanics} onUpdated={load} />
@@ -1161,64 +1186,116 @@ function WorkOrderDetailContent() {
         </div>
       )}
 
+      {/* 15 Dec 2026 — "WO di HP": the next step for this WO, in one bar.
+          On phones it stays stuck to the bottom of the screen (above the
+          bottom bar) so Made never scrolls past photos and job lines to
+          find it; on bigger screens it sits at the end of the page as
+          before. The rules are unchanged:
+            - Ajukan Pemeriksaan only when every job line is done (Chris,
+              2 Aug — caught live in production)
+            - Selesaikan only from QC — every job goes through QC, Made
+              does it himself on simple jobs (Made, 2 Aug)
+            - Selesaikan needs a responsible mechanic (Made, 4 Aug: "Harus
+              dicegat penerbitan WO selesai tanpa mekanik!")
+          The backend enforces all three (409); this is the proactive
+          layer. On a touch screen a tooltip never shows, so the reason a
+          button is off is written under it. */}
       {OPEN_STATUSES.includes(wo.status) && (
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-          {wo.status === "OPEN" && (
-            <button className="btn-rust" disabled={busy} onClick={() => advanceStatus("IN_PROGRESS")}>Mulai WO #{wo.number} Sekarang</button>
+        <div className="wod-actions">
+          {wo.status === "IN_PROGRESS" && !allJobLinesDone && (
+            <p className="wod-actions-hint">Selesaikan semua item pekerjaan dulu sebelum mengajukan pemeriksaan.</p>
           )}
-          {wo.status === "IN_PROGRESS" && (
-            <button
-              className="btn-rust"
-              disabled={busy || !allJobLinesDone}
-              onClick={() => advanceStatus("QC")}
-              title={!allJobLinesDone ? "Selesaikan semua item pekerjaan dulu sebelum mengajukan pemeriksaan" : undefined}
-            >
-              Ajukan Pemeriksaan
-            </button>
+          {wo.status === "QC" && !wo.assigned_to && (
+            <p className="wod-actions-hint">Pilih mekanik penanggung jawab di Detail Intake, lalu Simpan.</p>
           )}
-          {/* Made's own confirmed real-world rule, 2 Aug — Chris
-              witnessed it directly at Arya Motor: EVERY job goes
-              through QC before being marked done, even a routine oil
-              change or spark plug replacement, with Made himself
-              personally doing QC on simple jobs. Tightened from "not
-              OPEN" to "must actually be QC" — closing straight from
-              IN_PROGRESS is exactly as wrong as closing from OPEN
-              was, just one step further down the pipeline. Same real
-              enforcement on the backend (WorkOrder.close() itself
-              rejects status="IN_PROGRESS" with a 409); this is the
-              proactive layer. */}
-          {wo.status === "QC" && (
-            <>
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <label className="label" style={{ marginBottom: 0 }}>Tanggal Servis</label>
-                <input
-                  className="input" type="date" style={{ padding: "6px 10px", fontSize: 13, width: 150 }}
-                  value={closeDate} onChange={(e) => setCloseDate(e.target.value)}
-                  // Defaults to today but editable — this is what lets a
-                  // Work Order genuinely replace the old free-text quick
-                  // entry: backdating a visit that happened days ago,
-                  // not just logging one that just finished.
-                />
-              </div>
-              {/* Made's own explicit rule, 4 Aug meeting: "Harus
-                  dicegat penerbitan WO selesai tanpa mekanik!" — no
-                  orphan completions. Caught live: a WO could reach
-                  "Selesai" with no assigned mechanic, and the block
-                  only ever fired later, downstream, at the "Buat
-                  Invoice" step. Real enforcement lives on the backend
-                  (WorkOrder.close() itself now rejects
-                  assigned_to=None with a 409); this is the proactive
-                  layer, same discipline as every other gate here. */}
+          <div className="wod-actions-row">
+            <a href="#foto" className="btn-ghost wod-actions-photo" aria-label="Ke foto kendaraan">
+              <Camera size={17} aria-hidden="true" />
+            </a>
+            <button type="button" className="btn-ghost" disabled={busy} onClick={() => openSheet("cancel")}>Batalkan</button>
+            {wo.status === "OPEN" && (
+              <button type="button" className="btn-rust wod-actions-main" disabled={busy} onClick={() => advanceStatus("IN_PROGRESS")}>
+                Mulai WO #{wo.number} Sekarang
+              </button>
+            )}
+            {wo.status === "IN_PROGRESS" && (
               <button
-                className="btn-rust" disabled={busy || !wo.assigned_to} onClick={handleClose}
+                type="button" className="btn-rust wod-actions-main"
+                disabled={busy || !allJobLinesDone}
+                onClick={() => advanceStatus("QC")}
+                title={!allJobLinesDone ? "Selesaikan semua item pekerjaan dulu sebelum mengajukan pemeriksaan" : undefined}
+              >
+                Ajukan Pemeriksaan
+              </button>
+            )}
+            {wo.status === "QC" && (
+              <button
+                type="button" className="btn-rust wod-actions-main" disabled={busy || !wo.assigned_to}
+                onClick={() => openSheet("close")}
                 title={!wo.assigned_to ? "Pilih mekanik penanggung jawab di atas, lalu klik Simpan" : undefined}
               >
                 Selesaikan Work Order
               </button>
-            </>
-          )}
-          <button className="btn-ghost" disabled={busy} onClick={handleCancel}>Batalkan</button>
+            )}
+          </div>
         </div>
+      )}
+
+      {sheet === "close" && (
+        <Sheet
+          busy={busy} onClose={() => setSheet(null)}
+          title={<>Selesaikan WO <span className="mono">#{wo.number}</span>?</>}
+        >
+          <dl className="sheet-facts">
+            <div><dt>Kendaraan</dt><dd><span className="mono">{wo.vehicle_plate}</span></dd></div>
+            <div><dt>Pelanggan</dt><dd>{wo.customer_name || "—"}</dd></div>
+            <div><dt>Mekanik</dt><dd>{wo.assigned_to_name || "—"}</dd></div>
+          </dl>
+          <div style={{ marginBottom: 12 }}>
+            <label className="label" htmlFor="wod-close-date">Tanggal Servis</label>
+            {/* Defaults to today but editable — this is what lets a Work
+                Order genuinely replace the old free-text quick entry:
+                backdating a visit that happened days ago, not just
+                logging one that just finished. */}
+            <input
+              id="wod-close-date" className="input" type="date"
+              value={closeDate} onChange={(e) => setCloseDate(e.target.value)}
+            />
+          </div>
+          <p className="sheet-note">WO dikunci menjadi riwayat servis kendaraan dan tidak bisa diubah lagi.</p>
+          <SheetError error={sheetError} />
+          <div className="sheet-actions">
+            <button type="button" className="btn-rust sheet-btn" onClick={handleClose} disabled={busy || !closeDate}>
+              {busy && <Loader2 size={16} style={{ animation: "spin 1s linear infinite" }} aria-hidden="true" />}
+              Ya, selesaikan
+            </button>
+          </div>
+          <button type="button" className="sheet-cancel" onClick={() => setSheet(null)} disabled={busy}>Batal</button>
+        </Sheet>
+      )}
+
+      {sheet === "cancel" && (
+        <Sheet
+          busy={busy} onClose={() => setSheet(null)}
+          title={<>Batalkan WO <span className="mono">#{wo.number}</span>?</>}
+        >
+          <dl className="sheet-facts">
+            <div><dt>Kendaraan</dt><dd><span className="mono">{wo.vehicle_plate}</span></dd></div>
+            <div><dt>Pelanggan</dt><dd>{wo.customer_name || "—"}</dd></div>
+          </dl>
+          <p className="sheet-note">
+            Work order dibatalkan dan tidak bisa dibuka lagi.
+            {wo.material_lines.length > 0 && " Part yang sudah dipakai dikembalikan ke stok."}
+          </p>
+          <SheetError error={sheetError} />
+          <div className="sheet-actions">
+            <button type="button" className="btn-danger-solid sheet-btn" onClick={handleCancel} disabled={busy}>
+              {busy && <Loader2 size={16} style={{ animation: "spin 1s linear infinite" }} aria-hidden="true" />}
+              Ya, batalkan WO
+            </button>
+          </div>
+          <button type="button" className="sheet-cancel" onClick={() => setSheet(null)} disabled={busy}>Tidak, kembali</button>
+        </Sheet>
       )}
     </div>
   );

@@ -25,20 +25,47 @@
 // 16 Oct 2026 (Phase 21, Task 21.1) -- the Total column is gone. Made's
 // rule (12 Sep note): "Di WO tidak boleh muncul harga!" The backend no
 // longer sends total/total_is_final either.
+//
+// 15 Dec 2026 ("WO di HP", Phase 3) -- three additions, the table itself is
+// unchanged:
+//   - "Aktif" tab (Antrean + Dikerjakan + QC). The phone's WO Aktif button
+//     and bottom bar open it (?status=aktif); the sidebar still opens Semua.
+//   - On phones the table becomes one card per WO (.jobs-cards in
+//     globals.css), with its photo count, and QC rows say "Siap ditutup".
+//   - ?untuk=foto -- "Foto ke WO" from Ringkasan: pick a WO, land on its
+//     photos (work-order-detail ...#foto).
+//   The chosen tab lives in the URL, so Back from a WO returns to it.
 import { InvoiceStatus } from "@/lib/api/invoicing";
-import { WorkOrderMasterListRow, WorkOrderStatus, workOrderMasterListApi } from "@/lib/api/workorders";
-import { Loader2, Search, Wrench } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { WorkOrderListFilter, WorkOrderMasterListRow, WorkOrderStatus, workOrderMasterListApi } from "@/lib/api/workorders";
+import { Camera, ChevronRight, Loader2, Search, Wrench } from "lucide-react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useRef, useState } from "react";
 
-const STATUS_TABS: { id: "ALL" | WorkOrderStatus; label: string }[] = [
+type Tab = "ALL" | WorkOrderListFilter;
+
+const STATUS_TABS: { id: Tab; label: string }[] = [
   { id: "ALL",         label: "Semua" },
+  { id: "ACTIVE",      label: "Aktif" },
   { id: "OPEN",        label: "Antrean" },
   { id: "IN_PROGRESS", label: "Sedang Dikerjakan" },
   { id: "QC",          label: "QC" },
   { id: "DONE",        label: "Selesai" },
   { id: "CANCELLED",   label: "Dibatalkan" },
 ];
+
+// ?status= in the URL: "aktif" (friendly, used by the phone links) or a
+// status code. Anything else = Semua.
+function tabFromParam(value: string | null): Tab {
+  if (!value) return "ALL";
+  if (value.toLowerCase() === "aktif") return "ACTIVE";
+  return STATUS_TABS.some((t) => t.id === value) ? (value as Tab) : "ALL";
+}
+
+function paramFromTab(tab: Tab): string | null {
+  if (tab === "ALL") return null;
+  return tab === "ACTIVE" ? "aktif" : tab;
+}
 
 const STATUS_LABEL: Record<WorkOrderStatus, string> = {
   OPEN: "Antrean", IN_PROGRESS: "Dikerjakan", QC: "QC", DONE: "Selesai", CANCELLED: "Dibatalkan",
@@ -67,22 +94,42 @@ function formatDate(value: string): string {
   return new Date(value).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
 }
 
-export default function ActiveJobsPage() {
+function ActiveJobsContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const forPhoto = searchParams.get("untuk") === "foto";
   const [rows, setRows] = useState<WorkOrderMasterListRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [statusFilter, setStatusFilter] = useState<"ALL" | WorkOrderStatus>("ALL");
+  const [statusFilter, setStatusFilter] = useState<Tab>(() => tabFromParam(searchParams.get("status")));
   const [search, setSearch] = useState("");
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Only the newest request may fill the list: a slow answer for an old tab
+  // or search must not overwrite a newer one.
+  const requestSeq = useRef(0);
 
   const load = () => {
+    const seq = ++requestSeq.current;
     setLoading(true);
     workOrderMasterListApi.list({
       status: statusFilter === "ALL" ? undefined : statusFilter,
       search: search || undefined,
     })
-      .then(setRows)
-      .finally(() => setLoading(false));
+      .then((data) => { if (seq === requestSeq.current) setRows(data); })
+      .finally(() => { if (seq === requestSeq.current) setLoading(false); });
+  };
+
+  // The URL is the source: a link to this same page with another ?status=
+  // (e.g. the bottom bar while already here) must switch the tab too.
+  const statusParam = searchParams.get("status");
+  useEffect(() => { setStatusFilter(tabFromParam(statusParam)); }, [statusParam]);
+
+  const chooseTab = (tab: Tab) => {
+    setStatusFilter(tab);
+    const params = new URLSearchParams(searchParams.toString());
+    const value = paramFromTab(tab);
+    if (value) params.set("status", value); else params.delete("status");
+    const query = params.toString();
+    router.replace(query ? `/dashboard/active-jobs?${query}` : "/dashboard/active-jobs", { scroll: false });
   };
 
   // Status changes refetch immediately -- a tab click is already a
@@ -90,6 +137,7 @@ export default function ActiveJobsPage() {
   // this is server-side, per-keystroke traffic otherwise, same
   // reasoning already established for the invoice list and bank
   // statement import search boxes.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { load(); }, [statusFilter]);
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -98,35 +146,44 @@ export default function ActiveJobsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search]);
 
+  const detailHref = (wo: WorkOrderMasterListRow) =>
+    `/dashboard/work-order-detail?id=${wo.id}${forPhoto ? "#foto" : ""}`;
+
   return (
     <div>
       <div style={{ marginBottom: 24 }}>
-        <h1 className="display" style={{ fontSize: 30, marginBottom: 4, textTransform: "none" }}>Pekerjaan Aktif</h1>
+        <h1 className="display jobs-title" style={{ fontSize: 30, marginBottom: 4, textTransform: "none" }}>
+          {forPhoto ? "Foto ke Work Order" : "Pekerjaan Aktif"}
+        </h1>
         <p style={{ color: "var(--steel)", fontSize: 14 }}>
-          {rows.length} work order {statusFilter !== "ALL" || search ? "(terfilter)" : "tercatat"}
+          {forPhoto
+            ? "Pilih WO — foto langsung masuk ke WO itu."
+            : `${rows.length} work order ${statusFilter !== "ALL" || search ? "(terfilter)" : "tercatat"}`}
         </p>
       </div>
 
-      <div style={{ display: "flex", gap: 8, marginBottom: 18, flexWrap: "wrap", alignItems: "center" }}>
-        {STATUS_TABS.map((t) => (
-          <button
-            key={t.id} onClick={() => setStatusFilter(t.id)}
-            className={statusFilter === t.id ? "btn-rust" : "btn-ghost"} style={{ fontSize: 13 }}
-          >
-            {t.label}
-          </button>
-        ))}
-        <div style={{ position: "relative", maxWidth: 280, marginLeft: "auto" }}>
+      <div className="jobs-toolbar">
+        <div className="jobs-tabs" role="group" aria-label="Filter status">
+          {STATUS_TABS.map((t) => (
+            <button
+              key={t.id} type="button" onClick={() => chooseTab(t.id)} aria-pressed={statusFilter === t.id}
+              className={statusFilter === t.id ? "btn-rust" : "btn-ghost"} style={{ fontSize: 13, whiteSpace: "nowrap" }}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <div className="jobs-search" style={{ position: "relative" }}>
           <Search size={15} style={{ position: "absolute", left: 12, top: 11, color: "var(--steel)" }} />
           <input
-            className="input" style={{ paddingLeft: 34 }}
-            placeholder="Cari nama, plat, atau no. WO…"
+            className="input" style={{ paddingLeft: 34 }} type="search" enterKeyHint="search"
+            placeholder="Cari nama, plat, atau no. WO…" aria-label="Cari work order"
             value={search} onChange={(e) => setSearch(e.target.value)}
           />
         </div>
       </div>
 
-      <div className="card" style={{ padding: 0, overflow: "hidden" }}>
+      <div className="card jobs-card" style={{ padding: 0, overflow: "hidden" }}>
         {loading ? (
           <div style={{ padding: 40, textAlign: "center", color: "var(--steel)" }}>
             <Loader2 size={18} style={{ animation: "spin 1s linear infinite" }} />
@@ -137,47 +194,102 @@ export default function ActiveJobsPage() {
             <p style={{ fontSize: 14 }}>Tidak ada work order untuk filter ini.</p>
           </div>
         ) : (
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>WO #</th><th>Tanggal</th><th>Pelanggan</th><th>Plat / Kendaraan</th>
-                <th>Mekanik</th><th>Status Pekerjaan</th><th>Status Pembayaran</th>
-              </tr>
-            </thead>
-            <tbody>
+          <>
+            <table className="data-table jobs-table">
+              <thead>
+                <tr>
+                  <th>WO #</th><th>Tanggal</th><th>Pelanggan</th><th>Plat / Kendaraan</th>
+                  <th>Mekanik</th><th>Status Pekerjaan</th><th>Status Pembayaran</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((wo) => {
+                  const paymentKey = paymentStatusKey(wo.payment_status);
+                  return (
+                    <tr
+                      key={wo.id}
+                      onClick={() => router.push(detailHref(wo))}
+                      style={{ cursor: "pointer" }}
+                    >
+                      <td className="mono" style={{ fontWeight: 600 }}>{wo.number}</td>
+                      <td>{formatDate(wo.created_at)}</td>
+                      <td style={{ fontWeight: 600 }}>{wo.customer_name}</td>
+                      <td>
+                        <span className="mono">{wo.vehicle_plate}</span>
+                        <div style={{ fontSize: 12, color: "var(--steel)" }}>{wo.vehicle_model}</div>
+                      </td>
+                      <td>{wo.assigned_to_name ?? <span style={{ color: "var(--steel)" }}>—</span>}</td>
+                      <td>
+                        <span style={{ fontSize: 11.5, fontWeight: 600, padding: "3px 10px", borderRadius: 20, color: "#fff", background: STATUS_COLOR[wo.status], whiteSpace: "nowrap" }}>
+                          {STATUS_LABEL[wo.status]}
+                        </span>
+                      </td>
+                      <td>
+                        <span style={{ fontSize: 11.5, fontWeight: 600, padding: "3px 10px", borderRadius: 20, color: "#fff", background: PAYMENT_STATUS_COLOR[paymentKey], whiteSpace: "nowrap" }}>
+                          {PAYMENT_STATUS_LABEL[paymentKey]}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+
+            {/* Phones: one card per WO. */}
+            <ul className="jobs-cards">
               {rows.map((wo) => {
                 const paymentKey = paymentStatusKey(wo.payment_status);
                 return (
-                  <tr
-                    key={wo.id}
-                    onClick={() => router.push(`/dashboard/work-order-detail?id=${wo.id}`)}
-                    style={{ cursor: "pointer" }}
-                  >
-                    <td className="mono" style={{ fontWeight: 600 }}>{wo.number}</td>
-                    <td>{formatDate(wo.created_at)}</td>
-                    <td style={{ fontWeight: 600 }}>{wo.customer_name}</td>
-                    <td>
-                      <span className="mono">{wo.vehicle_plate}</span>
-                      <div style={{ fontSize: 12, color: "var(--steel)" }}>{wo.vehicle_model}</div>
-                    </td>
-                    <td>{wo.assigned_to_name ?? <span style={{ color: "var(--steel)" }}>—</span>}</td>
-                    <td>
-                      <span style={{ fontSize: 11.5, fontWeight: 600, padding: "3px 10px", borderRadius: 20, color: "#fff", background: STATUS_COLOR[wo.status], whiteSpace: "nowrap" }}>
-                        {STATUS_LABEL[wo.status]}
+                  <li key={wo.id}>
+                    <Link href={detailHref(wo)} className="jobs-row">
+                      <span className="jobs-row-main">
+                        <span className="jobs-row-top">
+                          <span className="mono" style={{ fontWeight: 700 }}>WO #{wo.number}</span>
+                          <span className="jobs-chip" style={{ background: STATUS_COLOR[wo.status] }}>{STATUS_LABEL[wo.status]}</span>
+                          {wo.status === "QC" && <span className="jobs-ready">Siap ditutup</span>}
+                        </span>
+                        <span className="jobs-row-plate">
+                          <span className="mono" style={{ fontWeight: 600 }}>{wo.vehicle_plate}</span>
+                          {wo.vehicle_model && <span style={{ color: "var(--steel)" }}> · {wo.vehicle_model}</span>}
+                        </span>
+                        <span className="jobs-row-sub">
+                          {wo.customer_name}
+                          {" · "}
+                          {wo.assigned_to_name ?? "Belum ada mekanik"}
+                        </span>
+                        <span className="jobs-row-meta">
+                          <span className="jobs-chip jobs-chip--soft" style={{ color: PAYMENT_STATUS_COLOR[paymentKey] }}>{PAYMENT_STATUS_LABEL[paymentKey]}</span>
+                          <span className={`jobs-photos${wo.photo_count ? "" : " jobs-photos--none"}`}>
+                            <Camera size={13} aria-hidden="true" /> {wo.photo_count}
+                            <span className="sr-only"> foto</span>
+                          </span>
+                          <span style={{ color: "var(--steel)" }}>{formatDate(wo.created_at)}</span>
+                        </span>
                       </span>
-                    </td>
-                    <td>
-                      <span style={{ fontSize: 11.5, fontWeight: 600, padding: "3px 10px", borderRadius: 20, color: "#fff", background: PAYMENT_STATUS_COLOR[paymentKey], whiteSpace: "nowrap" }}>
-                        {PAYMENT_STATUS_LABEL[paymentKey]}
-                      </span>
-                    </td>
-                  </tr>
+                      {forPhoto
+                        ? <span className="jobs-row-go"><Camera size={18} aria-hidden="true" /> Foto</span>
+                        : <ChevronRight size={18} aria-hidden="true" style={{ color: "var(--steel)" }} />}
+                    </Link>
+                  </li>
                 );
               })}
-            </tbody>
-          </table>
+            </ul>
+          </>
         )}
       </div>
     </div>
+  );
+}
+
+export default function ActiveJobsPage() {
+  // useSearchParams needs a Suspense boundary in a static export.
+  return (
+    <Suspense fallback={
+      <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--steel)" }}>
+        <Loader2 size={16} style={{ animation: "spin 1s linear infinite" }} /> Memuat…
+      </div>
+    }>
+      <ActiveJobsContent />
+    </Suspense>
   );
 }

@@ -5,6 +5,7 @@
 // static export needs every route's HTML identical regardless of
 // ?id= value, since real estimate UUIDs don't exist at build time.
 // =============================================================================
+import { useActionItems } from "@/components/layout/ActionItemsContext";
 import ReadinessBlockNotice from "@/components/readiness/ReadinessBlockNotice";
 import {
   Estimate, EstimateLineKind, EstimateRejectionReason, estimateLineItemsApi, estimatesApi,
@@ -96,8 +97,10 @@ function PrintableQuotation({ estimate, orgName, orgAddress }: { estimate: Estim
   const laborItems = estimate.line_items.filter((li) => li.kind === "labor");
 
   return (
-    <div className="card" style={{ maxWidth: 720, margin: "0 auto 20px", padding: 40 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 28 }}>
+    // 15 Dec 2026 — est-doc / est-grid-3: narrower padding and two columns on
+    // a phone screen only (globals.css, "screen" media) — print is untouched.
+    <div className="card est-doc" style={{ maxWidth: 720, margin: "0 auto 20px", padding: 40 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap", marginBottom: 28 }}>
         <div>
           <div className="display" style={{ fontSize: 22 }}>{orgName || "Arthasee"}</div>
           {orgAddress && (
@@ -116,7 +119,7 @@ function PrintableQuotation({ estimate, orgName, orgAddress }: { estimate: Estim
         </div>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 16, marginBottom: 24, paddingBottom: 20, borderBottom: "1px solid var(--line)" }}>
+      <div className="est-grid-3" style={{ marginBottom: 24, paddingBottom: 20, borderBottom: "1px solid var(--line)" }}>
         <div>
           <div style={{ fontSize: 11, color: "var(--steel)", textTransform: "uppercase" }}>Pelanggan</div>
           <div style={{ fontSize: 15, fontWeight: 600 }}>{estimate.customer_name}</div>
@@ -479,6 +482,9 @@ function LineItemsSection({ estimate, catalog, serviceItems, vehicleClass, onUpd
 function EstimateDetailContent() {
   const searchParams = useSearchParams();
   const estimateId = searchParams.get("id") ?? "";
+  // 15 Dec 2026 — approving / rejecting here updates the "Perlu tindakan"
+  // count in the menu at once, not on the next page change.
+  const { refresh: refreshActionItems } = useActionItems();
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [catalog, setCatalog] = useState<Part[]>([]);
   const [orgName, setOrgName] = useState<string | null>(null);
@@ -546,6 +552,7 @@ function EstimateDetailContent() {
     try {
       await estimatesApi.approve(estimateId);
       load();
+      void refreshActionItems(true);
     } catch (err) {
       // 20 Sep 2026 — approval is a readiness-gated action (creating an estimate is
       // deliberately not). The gate's `message` is only a generic summary sentence;
@@ -568,6 +575,7 @@ function EstimateDetailContent() {
       await estimatesApi.reject(estimateId, rejectReason, rejectNotes);
       setRejecting(false);
       load();
+      void refreshActionItems(true);
     } catch {
       setError("Gagal menolak estimasi.");
     } finally {
@@ -635,11 +643,11 @@ function EstimateDetailContent() {
         }
       `}</style>
 
-      <div className="no-print" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18 }}>
+      <div className="no-print wod-top">
         <Link href={`/dashboard/vehicle-detail?id=${estimate.vehicle}`} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13.5, color: "var(--steel)" }}>
           <ArrowLeft size={14} /> Kembali ke Kendaraan
         </Link>
-        <div style={{ display: "flex", gap: 8 }}>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {/* Chris's own explicit call, 1 Aug QA: a Rp 0 estimate
               with no real Parts/Jasa lines has nothing to actually
               communicate — downloading/printing it produces a blank
@@ -656,7 +664,7 @@ function EstimateDetailContent() {
             title={!hasContent ? "Tambah item Parts/Jasa terlebih dahulu" : undefined}
           >
             {downloadingPdf ? <Loader2 size={15} style={{ animation: "spin 1s linear infinite" }} /> : <Download size={15} />}
-            Download PDF
+            <span><span className="wod-hide-narrow">Download </span>PDF</span>
           </button>
           <button
             className="btn-rust"
@@ -696,10 +704,14 @@ function EstimateDetailContent() {
           </div>
         )}
 
+        {/* 15 Dec 2026 — on phones this bar stays at the bottom of the screen
+            (.wod-actions, same as the Work Order page). */}
         {estimate.status === "PENDING" && !rejecting && (
-          <div style={{ display: "flex", gap: 10 }}>
-            <button className="btn-rust" disabled={busy} onClick={handleApprove}>Setujui Estimasi</button>
-            <button className="btn-ghost" disabled={busy} onClick={() => setRejecting(true)}>Tolak</button>
+          <div className="wod-actions">
+            <div className="wod-actions-row">
+              <button className="btn-ghost" disabled={busy} onClick={() => setRejecting(true)}>Tolak</button>
+              <button className="btn-rust wod-actions-main" disabled={busy} onClick={handleApprove}>Setujui Estimasi</button>
+            </div>
           </div>
         )}
 
