@@ -415,10 +415,15 @@ export interface WorkOrderMasterListRow {
   payment_status:    InvoiceStatus | null;
   // 16 Oct 2026 (Phase 21, Task 21.1) -- total/total_is_final removed:
   // no price on a Work Order (Made, 12 Sep note).
+  // 15 Dec 2026 -- photos on this WO (phone list, "Foto ke WO").
+  photo_count:       number;
 }
 
+// 15 Dec 2026 -- "ACTIVE" = Antrean + Dikerjakan + QC (GET /api/work-orders/?status=ACTIVE).
+export type WorkOrderListFilter = WorkOrderStatus | "ACTIVE";
+
 export const workOrderMasterListApi = {
-  async list(opts?: { status?: WorkOrderStatus; search?: string }): Promise<WorkOrderMasterListRow[]> {
+  async list(opts?: { status?: WorkOrderListFilter; search?: string }): Promise<WorkOrderMasterListRow[]> {
     const { data } = await api.get("/api/work-orders/", {
       params: { status: opts?.status, search: opts?.search || undefined },
     });
