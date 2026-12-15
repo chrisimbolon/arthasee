@@ -26,7 +26,6 @@ export default function NavDrawer({ open, onClose }: { open: boolean; onClose: (
   const { user, organization, logout } = useAuth();
   const counts = useBadgeCounts();
   const panelRef = useRef<HTMLDivElement>(null);
-  const closeRef = useRef<HTMLButtonElement>(null);
   // Read through a ref so a new onClose on re-render (badges refreshing)
   // never re-runs the open effect and yanks focus back to the close button.
   const onCloseRef = useRef(onClose);
@@ -37,7 +36,10 @@ export default function NavDrawer({ open, onClose }: { open: boolean; onClose: (
     const opener = document.activeElement as HTMLElement | null;
     const { overflow } = document.body.style;
     document.body.style.overflow = "hidden";
-    closeRef.current?.focus();
+    // 15 Dec 2026 — focus the panel itself, not the close button: iOS Safari
+    // drew a focus ring round the ✕ every time the menu opened (Chris's
+    // iPhone 8 Plus). Screen readers still land inside the menu.
+    panelRef.current?.focus();
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") { e.preventDefault(); onCloseRef.current(); return; }
@@ -46,7 +48,8 @@ export default function NavDrawer({ open, onClose }: { open: boolean; onClose: (
       if (items.length === 0) return;
       const first = items[0];
       const last = items[items.length - 1];
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      const atStart = document.activeElement === first || document.activeElement === panelRef.current;
+      if (e.shiftKey && atStart) { e.preventDefault(); last.focus(); }
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     };
     document.addEventListener("keydown", onKey);
@@ -63,13 +66,13 @@ export default function NavDrawer({ open, onClose }: { open: boolean; onClose: (
   return (
     <div className="drawer-root">
       <div className="drawer-scrim" onClick={onClose} aria-hidden="true" />
-      <div ref={panelRef} className="drawer-panel" role="dialog" aria-modal="true" aria-label="Menu">
+      <div ref={panelRef} className="drawer-panel" role="dialog" aria-modal="true" aria-label="Menu" tabIndex={-1}>
         <div className="drawer-head">
           <Image
             src="/Logo-teks-dark.png" alt="Arthasee" width={132} height={44}
             style={{ width: "132px", height: "auto" }}
           />
-          <button ref={closeRef} type="button" className="drawer-close" onClick={onClose} aria-label="Tutup menu">
+          <button type="button" className="drawer-close" onClick={onClose} aria-label="Tutup menu">
             <X size={22} aria-hidden="true" />
           </button>
         </div>

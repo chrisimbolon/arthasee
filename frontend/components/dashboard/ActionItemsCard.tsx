@@ -157,9 +157,6 @@ function ConfirmSheet({ pending, onCancel, onDone }: {
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ headline: string; lines: string[] } | null>(null);
-  // Focus lands on Batal, not on the confirm button: a held or repeated
-  // Enter from the button that opened the sheet must not confirm it.
-  const cancelBtnRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const busyRef = useRef(false);
   const cancelRef = useRef(onCancel);
@@ -169,7 +166,10 @@ function ConfirmSheet({ pending, onCancel, onDone }: {
     const opener = document.activeElement as HTMLElement | null;
     const { overflow } = document.body.style;
     document.body.style.overflow = "hidden";
-    cancelBtnRef.current?.focus();
+    // Focus lands on the sheet itself, never on the confirm button (a held
+    // Enter from the button that opened it must not confirm), and not on a
+    // button either — iOS Safari would draw a focus ring round it.
+    panelRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !busyRef.current) { e.preventDefault(); cancelRef.current(); return; }
       if (e.key !== "Tab" || !panelRef.current) return;
@@ -177,7 +177,8 @@ function ConfirmSheet({ pending, onCancel, onDone }: {
       if (items.length === 0) return;
       const first = items[0];
       const last = items[items.length - 1];
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      const atStart = document.activeElement === first || document.activeElement === panelRef.current;
+      if (e.shiftKey && atStart) { e.preventDefault(); last.focus(); }
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     };
     document.addEventListener("keydown", onKey);
@@ -227,7 +228,7 @@ function ConfirmSheet({ pending, onCancel, onDone }: {
   return (
     <div className="sheet-root">
       <div className="sheet-scrim" onClick={() => { if (!busyRef.current) onCancel(); }} aria-hidden="true" />
-      <div ref={panelRef} className="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+      <div ref={panelRef} className="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheet-title" tabIndex={-1}>
         <div className="sheet-grip" aria-hidden="true" />
         <h3 id="sheet-title" className="sheet-title">
           {isEstimate ? <>Setujui estimasi <span className="mono">#{item.number}</span>?</> : <>Tutup WO <span className="mono">#{item.number}</span>?</>}
@@ -271,7 +272,7 @@ function ConfirmSheet({ pending, onCancel, onDone }: {
             {isEstimate ? "Ya, setujui" : "Ya, tutup WO"}
           </button>
         </div>
-        <button ref={cancelBtnRef} type="button" className="sheet-cancel" onClick={onCancel} disabled={busy}>Batal</button>
+        <button type="button" className="sheet-cancel" onClick={onCancel} disabled={busy}>Batal</button>
       </div>
     </div>
   );

@@ -756,6 +756,17 @@ select.input:disabled {
   padding-top: env(safe-area-inset-top, 0px);
   padding-bottom: env(safe-area-inset-bottom, 0px);
   animation: drawer-in 0.2s ease;
+  /* 15 Dec 2026 — the whole menu scrolls as one. With only the list
+     scrolling, the account block took the bottom third of an iPhone 8 Plus
+     screen and cut "Uang & Dagang" off mid-word. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.drawer-panel:focus,
+.sheet-panel:focus {
+  outline: none;
 }
 
 .drawer-head {
@@ -779,9 +790,7 @@ select.input:disabled {
 }
 
 .drawer-nav {
-  flex: 1;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  flex: 1 0 auto;
   padding: 0 10px 8px;
 }
 
