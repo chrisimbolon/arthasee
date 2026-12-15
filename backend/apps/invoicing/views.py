@@ -19,6 +19,10 @@ from .pdf import build_invoice_pdf
 from .serializers import InvoiceSerializer
 
 
+# 15 Dec 2026 — the statuses a payment can be recorded against (?status=UNPAID).
+UNPAID_STATUSES = ("ISSUED", "PARTIALLY_PAID")
+
+
 class InvoiceListView(TenantScopedAPIView):
     """
     GET /api/invoices/?status=&overdue=true&search=
@@ -65,6 +69,12 @@ class InvoiceListView(TenantScopedAPIView):
         status_filter = request.query_params.get("status")
         if status_filter in dict(Invoice.STATUS_CHOICES):
             invoices = invoices.filter(status=status_filter)
+        elif status_filter == "UNPAID":
+            # 15 Dec 2026 — "Catat Bayar" on the phone (Phase 4): every
+            # invoice a payment can still be recorded against —
+            # Diterbitkan + Dibayar Sebagian. Draf can't take a payment
+            # yet; Lunas / Dibatalkan never again.
+            invoices = invoices.filter(status__in=UNPAID_STATUSES)
 
         search = request.query_params.get("search")
         if search:
