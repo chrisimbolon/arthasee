@@ -1450,6 +1450,10 @@ select.input:disabled {
   display: none !important;
 }
 
+.wod-show-narrow {
+  display: none;
+}
+
 .btn-danger-solid {
   background: var(--danger);
   color: #fff;
@@ -1643,6 +1647,10 @@ select.input:disabled {
     display: none;
   }
 
+  .wod-show-narrow {
+    display: inline;
+  }
+
   /* Phone: the next step stays in reach — fixed just above the bottom bar,
      on every scroll position (sticky would vanish while the estimate's
      printable part is on screen). The page gets the room back below.
@@ -1764,5 +1772,240 @@ select.input:disabled {
 
   .jobs-cards {
     display: block;
+  }
+}
+
+/* ── Money on the phone (15 Dec 2026, Phase 4) ──────────────────────
+   Penjualan list (reuses .jobs-*), invoice payment form, Kas Harian,
+   accounting sub-nav. Phone rules are "screen" only. */
+.subnav-row {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.subnav-row::-webkit-scrollbar {
+  display: none;
+}
+
+.subnav-row > a {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.inv-row-due {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+  text-align: right;
+}
+
+.inv-row-due-label {
+  font-size: 11px;
+  color: var(--steel);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.inv-row-due-amount {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--rust-dark);
+  white-space: nowrap;
+}
+
+.inv-pay {
+  scroll-margin-top: 72px;
+}
+
+.inv-pay-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+}
+
+/* Kas Harian */
+.kh-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.kh-step {
+  width: 40px;
+  height: 40px;
+  padding: 0 !important;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.kh-day {
+  font-size: 12.5px;
+  color: var(--steel);
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kh-today {
+  border: 0;
+  background: none;
+  color: var(--rust);
+  font-weight: 600;
+  font-size: 12.5px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.kh-pay {
+  display: none !important;
+  text-decoration: none;
+}
+
+.kh-sum {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.kh-tabs {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+}
+
+.kh-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+@media screen and (max-width: 1199.98px) {
+  /* Oppo N5 open / iPad: the list takes the width, detail under it */
+  .kh-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media screen and (max-width: 699.98px) {
+  .inv-row-due-amount {
+    font-size: 14.5px;
+  }
+
+  .inv-pay {
+    padding: 16px !important;
+  }
+
+  .inv-pay-amount {
+    font-size: 20px !important;
+    padding: 12px !important;
+  }
+
+  .inv-pay select,
+  .inv-pay input {
+    min-height: 46px;
+  }
+
+  .inv-pay-actions > * {
+    flex: 1;
+    min-height: 46px;
+    justify-content: center;
+  }
+
+  .inv-pay-actions > .btn-rust {
+    flex: 2;
+  }
+
+  .kh-title {
+    font-size: 26px !important;
+  }
+
+  .kh-bar {
+    align-items: stretch;
+  }
+
+  .kh-date,
+  .kh-search {
+    flex: 1 1 100%;
+    min-width: 0 !important;
+  }
+
+  /* the empty label only lines the search up with Tanggal on a laptop */
+  .kh-search > .label {
+    display: none;
+  }
+
+  .kh-search > svg {
+    top: 13px !important;
+  }
+
+  .kh-date .input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .kh-pay {
+    display: inline-flex !important;
+    flex: 1 1 100%;
+    min-height: 46px;
+    justify-content: center;
+    order: -1;
+  }
+
+  .kh-sum {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+
+  .kh-sum > .card {
+    padding: 14px;
+  }
+
+  .kh-sum > .card .mono {
+    font-size: 18px !important;
+  }
+
+  .kh-net {
+    grid-column: 1 / -1;
+    order: -1;
+  }
+
+  .kh-net .mono {
+    font-size: 26px !important;
+  }
+
+  .kh-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    margin: 0 -16px 16px;
+    padding: 2px 16px 4px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .kh-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .kh-tabs > button {
+    font-size: 13px;
+  }
+
+  .kh-row {
+    padding: 12px 14px !important;
+  }
+
+  .kh-detail {
+    display: none;
   }
 }
