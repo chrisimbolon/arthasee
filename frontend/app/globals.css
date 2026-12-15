@@ -868,8 +868,11 @@ select.input:disabled {
   }
 }
 
-/* Phones: what every page gets for free */
-@media (max-width: 699.98px) {
+/* Phones: what every page gets for free.
+   15 Dec 2026 — "screen and": printing an estimate or invoice lays the page
+   out at paper width (often under 700 px) and must never pick up these
+   phone rules (a table turned into a scroll box, smaller padding). */
+@media screen and (max-width: 699.98px) {
   /* iOS Safari zooms into any field under 16px when it is tapped. */
   .input,
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
@@ -1213,7 +1216,7 @@ select.input:disabled {
 
 /* Phones + Oppo N5 open: what waits for the owner first, then the work,
    then the money (agreed 14 Dec). Laptops keep the page's own order. */
-@media (max-width: 1199.98px) {
+@media screen and (max-width: 1199.98px) {
   .rk-quick { order: 1; }
   .rk-actions { order: 2; }
   .rk-sec--ops { order: 3; }
@@ -1226,7 +1229,7 @@ select.input:disabled {
   .rk-sec--due { order: 10; }
 }
 
-@media (max-width: 699.98px) {
+@media screen and (max-width: 699.98px) {
   .rk-title {
     font-size: 24px !important;
   }
@@ -1387,4 +1390,379 @@ select.input:disabled {
 .inv-actions-wide {
   grid-column: 1 / -1;
   white-space: nowrap;
+}
+
+/* ── Work Order on the phone (15 Dec 2026, Phase 3) ─────────────────
+   Work Order page, estimate page and the Work Order list. Desktop looks
+   as before; the phone rules are "screen" only, so printing is never
+   affected. */
+.wod-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.wod-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.wod-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.wod-add-row {
+  display: flex;
+  gap: 8px;
+}
+
+.wod-add-main {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The next step for this WO (or estimate). At the end of the page on
+   big screens; stuck to the bottom of the screen on phones. */
+.wod-actions {
+  margin-top: 4px;
+}
+
+.wod-actions-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.wod-actions-hint {
+  font-size: 12.5px;
+  color: var(--hazard-ink);
+  margin: 0 0 8px;
+}
+
+.wod-actions-photo {
+  display: none !important;
+}
+
+.btn-danger-solid {
+  background: var(--danger);
+  color: #fff;
+  padding: 10px 18px;
+  font-weight: 600;
+  font-size: 14px;
+  border-radius: 5px;
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+}
+
+.btn-danger-solid:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.wop {
+  /* "Foto ke WO" lands here: keep the heading clear of the sticky top bar */
+  scroll-margin-top: 72px;
+}
+
+.est-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+/* Work Order list */
+.jobs-toolbar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 18px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.jobs-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.jobs-search {
+  max-width: 280px;
+  margin-left: auto;
+  flex: 1 1 200px;
+}
+
+.jobs-cards {
+  display: none;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.jobs-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--line);
+  color: inherit;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.jobs-cards li:first-child .jobs-row {
+  border-top: 0;
+}
+
+.jobs-row:active {
+  background: var(--paper);
+}
+
+.jobs-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.jobs-row-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+
+.jobs-row-plate {
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.jobs-row-sub {
+  font-size: 13px;
+  color: var(--steel);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.jobs-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.jobs-chip {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 20px;
+  color: #fff;
+  white-space: nowrap;
+}
+
+.jobs-chip--soft {
+  background: var(--paper);
+  padding: 2px 8px;
+}
+
+.jobs-ready {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--rust-dark);
+}
+
+.jobs-photos {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-family: "IBM Plex Mono", monospace;
+  color: var(--workshop);
+}
+
+.jobs-photos--none {
+  color: var(--steel-lt);
+}
+
+.jobs-row-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: var(--rust);
+  color: #fff;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+@media screen and (max-width: 699.98px) {
+  /* Bigger targets for thumbs on the WO page */
+  .jl-check {
+    width: 28px !important;
+    height: 28px !important;
+  }
+
+  .jl-icon {
+    padding: 10px !important;
+  }
+
+  .wod-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .wod-grid-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wod-add-row {
+    flex-wrap: wrap;
+  }
+
+  .wod-add-row > :first-child {
+    flex: 1 1 100%;
+  }
+
+  .wod-hide-narrow {
+    display: none;
+  }
+
+  /* Phone: the next step stays in reach — fixed just above the bottom bar,
+     on every scroll position (sticky would vanish while the estimate's
+     printable part is on screen). The page gets the room back below.
+     While typing it steps aside, together with the bottom bar. */
+  .wod-actions {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+    z-index: 25;
+    margin: 0;
+    padding: 10px 16px;
+    background: var(--paper-3);
+    border-top: 1px solid var(--line);
+    box-shadow: 0 -6px 16px rgba(23, 24, 26, 0.06);
+  }
+
+  /* typing (keyboard up): out of the way, like the bottom bar */
+  .shell:has(.m-bottom--hidden) .wod-actions {
+    display: none;
+  }
+
+  .shell--narrow .shell-main:has(.wod-actions) {
+    padding-bottom: calc(56px + 120px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .wod-actions-row {
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+
+  .wod-actions-row > * {
+    min-height: 46px;
+    justify-content: center;
+  }
+
+  .wod-actions-main {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .wod-actions-photo {
+    display: inline-flex !important;
+    width: 46px;
+    padding: 0 !important;
+    flex-shrink: 0;
+  }
+
+  /* Photos first, the QR card for mechanics after */
+  .wop-main {
+    order: -1;
+  }
+
+  .wop-qr {
+    max-width: none !important;
+  }
+
+  .wop-tools {
+    width: 100%;
+  }
+
+  .wop-upload {
+    flex: 1;
+    min-height: 46px;
+    justify-content: center;
+    font-size: 14.5px !important;
+  }
+
+  /* Estimate on screen */
+  .est-doc {
+    padding: 18px !important;
+  }
+
+  .est-grid-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* The quotation's own tables: wrap instead of scrolling sideways, so
+     every price is visible before Setujui. */
+  .est-doc .data-table {
+    display: table;
+    width: 100%;
+  }
+
+  .est-doc .data-table th,
+  .est-doc .data-table td {
+    white-space: normal;
+    padding: 8px 5px;
+    font-size: 12.5px;
+  }
+
+  /* Work Order list */
+  .jobs-title {
+    font-size: 24px !important;
+  }
+
+  .jobs-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    margin: 0 -16px;
+    padding: 2px 16px 4px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .jobs-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .jobs-search {
+    max-width: none;
+    margin-left: 0;
+    flex-basis: 100%;
+  }
+
+  .jobs-table {
+    display: none !important;
+  }
+
+  .jobs-cards {
+    display: block;
+  }
 }
