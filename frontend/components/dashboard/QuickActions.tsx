@@ -3,9 +3,11 @@
 // =============================================================================
 // 14 Dec 2026 — three big buttons at the top of Ringkasan on phones only
 // (hidden from 700 px up by .rk-quick in globals.css): the things Pak Made
-// reaches for first. "Foto ke WO" from the design joins in the next phase,
-// together with the phone WO page it needs.
-import { Activity, Plus, Search } from "lucide-react";
+// reaches for first.
+// 15 Dec 2026 (Phase 3) — "Foto ke WO" takes the third place, as in the
+// agreed design (Cari Kendaraan was its stand-in): pick an active WO, land
+// on its photos. WO Aktif now opens the list on the Aktif tab.
+import { Activity, Camera, Plus } from "lucide-react";
 import Link from "next/link";
 
 export default function QuickActions() {
@@ -16,13 +18,13 @@ export default function QuickActions() {
         <Plus size={21} strokeWidth={2.2} aria-hidden="true" />
         Catat Bayar
       </Link>
-      <Link href="/dashboard/active-jobs" className="rk-quick-btn">
+      <Link href="/dashboard/active-jobs?status=aktif" className="rk-quick-btn">
         <Activity size={21} aria-hidden="true" />
         WO Aktif
       </Link>
-      <Link href="/dashboard/customers" className="rk-quick-btn">
-        <Search size={21} aria-hidden="true" />
-        Cari Kendaraan
+      <Link href="/dashboard/active-jobs?status=aktif&untuk=foto" className="rk-quick-btn">
+        <Camera size={21} aria-hidden="true" />
+        Foto ke WO
       </Link>
     </nav>
   );
