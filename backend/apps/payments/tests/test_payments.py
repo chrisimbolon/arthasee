@@ -1040,7 +1040,7 @@ class OperatingExpenseTests(TestCase):
             )
 
         entry = JournalEntry.objects.get(organization=self.org, event_type="OperatingExpenseRecorded")
-        self.assertEqual(entry.posting_date, yesterday.date())
+        self.assertEqual(entry.posting_date, timezone.localtime(yesterday).date())
 
     def test_account_must_be_expense_type(self):
         cash_account = Account.objects.get(organization=self.org, code="1001")

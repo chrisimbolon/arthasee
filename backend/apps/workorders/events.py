@@ -45,11 +45,19 @@ class WorkOrderCompleted(DomainEvent):
     real labor-only job, genuinely zero materials" from "something's
     wrong" when eyeballing a future Audit Log Viewer. Not required
     for idempotency (event_id already covers that).
+
+    transaction_date, added 26 Dec 2026 — the day the job's cost leaves WIP:
+    Tanggal Servis, or the day its last part was added if that is later (see
+    WorkOrder.close()). Without it a backdated job put its HPP in the wrong
+    month.
+    None only on Outbox rows stored before this field existed: a replay
+    posts those on occurred_at, as before.
     """
     work_order_id: uuid.UUID
     service_record_id: uuid.UUID
     amount: Decimal
     material_line_count: int
+    transaction_date: date | None = None
     event_type: str = field(init=False, default="WorkOrderCompleted", kw_only=True)
 
 

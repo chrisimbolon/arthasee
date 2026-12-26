@@ -17,7 +17,7 @@ import uuid
 from datetime import date
 from decimal import Decimal
 
-from apps.accounting.periods import safe_local_date
+from apps.accounting.periods import assert_not_future, safe_local_date
 from apps.core.models import TenantScopedModel
 from django.db import models, transaction
 from django.utils import timezone
@@ -690,6 +690,9 @@ class SupplierInvoice(TenantScopedModel):
         """
         if amount is None or amount <= Decimal("0"):
             raise ValueError("Jumlah invoice harus lebih dari nol.")
+        if isinstance(invoice_date, str):
+            invoice_date = date.fromisoformat(invoice_date)
+        assert_not_future(invoice_date, "Tanggal Invoice")
 
         with transaction.atomic():
             from apps.accounting.models import AccountingPeriod
@@ -714,6 +717,8 @@ class SupplierInvoice(TenantScopedModel):
                 supplier_invoice_id=invoice.id,
                 supplier_id=supplier.id,
                 amount=amount,
+                # The same date the period check above used.
+                transaction_date=invoice_date,
             ))
 
         return invoice
@@ -855,13 +860,17 @@ class PurchaseReturn(TenantScopedModel):
         if not lines:
             raise ValueError("Retur Pembelian harus memiliki minimal satu item.")
 
+        returned_at = return_date or timezone.now()
+        returned_on = safe_local_date(returned_at)
+        assert_not_future(returned_on, "Tanggal Retur")
+
         with transaction.atomic():
             from apps.accounting.models import AccountingPeriod
-            AccountingPeriod.assert_open_for_posting(organization, safe_local_date(return_date or timezone.now()))
+            AccountingPeriod.assert_open_for_posting(organization, returned_on)
             ret = cls.objects.create(
                 organization=organization, goods_received_note=goods_received_note,
                 return_classification=classification,
-                return_date=return_date or timezone.now(), reason=reason, created_by=created_by,
+                return_date=returned_at, reason=reason, created_by=created_by,
             )
             line_items = []
             for line in lines:
@@ -904,6 +913,7 @@ class PurchaseReturn(TenantScopedModel):
                 amount=total_value,
                 line_item_count=len(line_items),
                 debit_account_code=debit_account_code,
+                transaction_date=returned_on,
             ))
 
         return ret

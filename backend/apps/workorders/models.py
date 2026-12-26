@@ -459,11 +459,24 @@ class WorkOrder(TenantScopedModel):
         if self.assigned_to is None:
             raise ValueError("Work order belum memiliki mekanik penanggung jawab — tidak bisa diselesaikan.")
 
+        from apps.accounting.periods import assert_not_future, safe_local_date
+        service_date = service_date or safe_local_date(timezone.now())
+        assert_not_future(service_date, "Tanggal Servis")
+
         with transaction.atomic():
             from apps.accounting.models import AccountingPeriod
-            AccountingPeriod.assert_open_for_posting(self.organization, service_date or date.today())
             job_lines = list(self.job_lines.all())
             material_lines = list(self.material_lines.select_related("part").all())
+
+            # 26 Dec 2026 — the day this job's cost moves WIP -> HPP. That is
+            # Tanggal Servis, but never before the last part was added: a
+            # part enters WIP on the day it is added, and taking it out
+            # earlier would leave WIP negative in between (agreed with
+            # Chris). The period check and the journal use this one date.
+            posting_date = max(
+                [service_date] + [safe_local_date(line.created_at) for line in material_lines]
+            )
+            AccountingPeriod.assert_open_for_posting(self.organization, posting_date)
 
             # Chris's own catch, 2 Aug — caught live via a real
             # customer-facing tracking link: a WorkOrder could reach
@@ -542,7 +555,7 @@ class WorkOrder(TenantScopedModel):
             record = ServiceRecord.objects.create(
                 organization=self.organization,
                 vehicle=self.vehicle,
-                service_date=service_date or date.today(),
+                service_date=service_date,
                 odometer_km=self.odometer_km_intake or self.vehicle.current_odometer_km,
                 issue_description=issue_description or "(tidak ada deskripsi pekerjaan)",
                 parts_replaced=parts_replaced,
@@ -617,6 +630,7 @@ class WorkOrder(TenantScopedModel):
                 service_record_id=record.id,
                 amount=total_amount,
                 material_line_count=len(material_lines),
+                transaction_date=posting_date,
             ))
 
         return record
@@ -1033,15 +1047,20 @@ class WorkOrderMaterialLine(TenantScopedModel):
         return self.work_order.organization
 
     def save(self, *args, **kwargs):
+        # 26 Dec 2026 — one transaction: the line, its stock movement and its
+        # event happen together, and the month can't be closed in between.
+        with transaction.atomic():
+            self._save_and_consume(*args, **kwargs)
+
+    def _save_and_consume(self, *args, **kwargs):
         creating = self._state.adding
         if creating:
             from apps.accounting.models import AccountingPeriod
             AccountingPeriod.assert_open_for_posting(self._resolve_organization(), date.today())
-            # AccountingPeriod.assert_open_for_posting(self.organization, date.today())
         if creating and not self.unit_price_at_time:
             self.unit_price_at_time = self.part.cost_price or self.part.unit_price
         super().save(*args, **kwargs)
-        
+
         if creating:
             Part.objects.filter(pk=self.part_id).update(
                 current_stock=models.F("current_stock") - self.quantity

@@ -46,6 +46,7 @@ from decimal import Decimal
 from unittest.mock import patch
 
 from apps.accounting import journal_generator, reports, trace_forward
+from apps.accounting.periods import safe_local_date
 from apps.accounting.services.readiness import check_organization_readiness
 from apps.authentication.models import CustomUser
 from apps.core.events.bus import default_bus
@@ -93,6 +94,16 @@ def _seed_all_months(org, year):
     """
     # 26 Dec 2026 -- shared with the other apps' tests: period_helpers.py.
     seed_year(org, year)
+
+
+def _backdate_issue(invoice_ids, when):
+    """
+    26 Dec 2026 — makes invoices look issued at `when`. Piutang counts an
+    invoice from its InvoiceIssued event, not from Invoice.created_at (see
+    reports._receivable_dates), so that event is what a test moves.
+    """
+    event_ids = Invoice.objects.filter(pk__in=invoice_ids).values_list("issued_event_id", flat=True)
+    Outbox.objects.filter(event_id__in=list(event_ids)).update(occurred_at=when)
 
 
 class SeedCoaTests(TestCase):
@@ -940,10 +951,10 @@ class AgingAPReportTests(TestCase):
         payment_date = timezone.now() - timedelta(days=5)
         SupplierPayment.record(supplier_invoice=invoice, paid_at=payment_date)
 
-        before_payment = reports.aging_ap(self.org, as_of=payment_date.date() - timedelta(days=1))
+        before_payment = reports.aging_ap(self.org, as_of=safe_local_date(payment_date) - timedelta(days=1))
         self.assertEqual(before_payment["total_outstanding"], Decimal("700000"))
 
-        after_payment = reports.aging_ap(self.org, as_of=payment_date.date())
+        after_payment = reports.aging_ap(self.org, as_of=safe_local_date(payment_date))
         self.assertEqual(after_payment["total_outstanding"], Decimal("0"))
 
     def test_supplier_invoice_excluded_before_its_own_invoice_date(self):
@@ -1144,8 +1155,7 @@ class DashboardFinancialSummaryARTests(InvoicingAPITestBase):
     AgingARReportTests split — reuses InvoicingAPITestBase and the
     exact same _new_issued_invoice recipe AgingARReportTests already
     proves works, including its backdating technique
-    (Invoice.objects.filter(pk=...).update(created_at=...)) for
-    controlling age without waiting real time.
+    (_backdate_issue()) for controlling age without waiting real time.
     """
 
     def _new_issued_invoice(self, amount=Decimal("100000"), customer=None):
@@ -1177,7 +1187,7 @@ class DashboardFinancialSummaryARTests(InvoicingAPITestBase):
 
     def test_overdue_invoice_appears_in_ar_overdue(self):
         invoice_id = self._new_issued_invoice(Decimal("300000"))
-        Invoice.objects.filter(pk=invoice_id).update(created_at=timezone.now() - timedelta(days=45))
+        _backdate_issue([invoice_id], timezone.now() - timedelta(days=45))
 
         data = reports.dashboard_financial_summary(self.org, as_of=date.today())
         self.assertEqual(data["ar_overdue_total"], Decimal("300000"))
@@ -1185,7 +1195,7 @@ class DashboardFinancialSummaryARTests(InvoicingAPITestBase):
 
     def test_recent_invoice_is_not_overdue_but_still_outstanding(self):
         invoice_id = self._new_issued_invoice(Decimal("150000"))
-        Invoice.objects.filter(pk=invoice_id).update(created_at=timezone.now() - timedelta(days=10))
+        _backdate_issue([invoice_id], timezone.now() - timedelta(days=10))
 
         data = reports.dashboard_financial_summary(self.org, as_of=date.today())
         self.assertEqual(data["ar_overdue_total"], Decimal("0"))
@@ -1200,7 +1210,7 @@ class DashboardFinancialSummaryARTests(InvoicingAPITestBase):
         """
         first_id = self._new_issued_invoice(Decimal("100000"))
         second_id = self._new_issued_invoice(Decimal("200000"))
-        Invoice.objects.filter(pk__in=[first_id, second_id]).update(created_at=timezone.now() - timedelta(days=40))
+        _backdate_issue([first_id, second_id], timezone.now() - timedelta(days=40))
 
         data = reports.dashboard_financial_summary(self.org, as_of=date.today())
         self.assertEqual(data["ar_overdue_customers"].count(self.customer.name), 1)
@@ -1248,8 +1258,8 @@ class AgingARReportTests(InvoicingAPITestBase):
         recent_id = self._new_issued_invoice(Decimal("100000"))
         old_id    = self._new_issued_invoice(Decimal("200000"))
 
-        Invoice.objects.filter(pk=recent_id).update(created_at=timezone.now() - timedelta(days=10))
-        Invoice.objects.filter(pk=old_id).update(created_at=timezone.now() - timedelta(days=45))
+        _backdate_issue([recent_id], timezone.now() - timedelta(days=10))
+        _backdate_issue([old_id], timezone.now() - timedelta(days=45))
 
         data = reports.aging_ar(self.org, as_of=date.today())
         self.assertEqual(data["buckets"]["0-30"], Decimal("100000"))
@@ -1270,21 +1280,21 @@ class AgingARReportTests(InvoicingAPITestBase):
         would destroy Made's trust in a past-period reconciliation.
         """
         invoice_id = self._new_issued_invoice(Decimal("500000"))
-        Invoice.objects.filter(pk=invoice_id).update(created_at=timezone.now() - timedelta(days=20))
+        _backdate_issue([invoice_id], timezone.now() - timedelta(days=20))
         payment_date = timezone.now() - timedelta(days=5)
         Payment.objects.create(
             invoice_id=invoice_id, amount=Decimal("500000"), method="cash", received_at=payment_date,
         )
 
-        before_payment = reports.aging_ar(self.org, as_of=payment_date.date() - timedelta(days=1))
+        before_payment = reports.aging_ar(self.org, as_of=safe_local_date(payment_date) - timedelta(days=1))
         self.assertEqual(before_payment["total_outstanding"], Decimal("500000"))
 
-        after_payment = reports.aging_ar(self.org, as_of=payment_date.date())
+        after_payment = reports.aging_ar(self.org, as_of=safe_local_date(payment_date))
         self.assertEqual(after_payment["total_outstanding"], Decimal("0"))
 
     def test_partial_payment_before_as_of_correctly_reduces_balance(self):
         invoice_id = self._new_issued_invoice(Decimal("1000000"))
-        Invoice.objects.filter(pk=invoice_id).update(created_at=timezone.now() - timedelta(days=20))
+        _backdate_issue([invoice_id], timezone.now() - timedelta(days=20))
         Payment.objects.create(
             invoice_id=invoice_id, amount=Decimal("400000"), method="cash",
             received_at=timezone.now() - timedelta(days=5),
@@ -1297,7 +1307,7 @@ class AgingARReportTests(InvoicingAPITestBase):
         """Real proof this is date-BOUNDED, not just existence-
         checked — a payment dated after as_of must not count."""
         invoice_id = self._new_issued_invoice(Decimal("300000"))
-        Invoice.objects.filter(pk=invoice_id).update(created_at=timezone.now() - timedelta(days=20))
+        _backdate_issue([invoice_id], timezone.now() - timedelta(days=20))
         Payment.objects.create(
             invoice_id=invoice_id, amount=Decimal("300000"), method="cash", received_at=timezone.now(),
         )
@@ -1305,17 +1315,14 @@ class AgingARReportTests(InvoicingAPITestBase):
         data = reports.aging_ar(self.org, as_of=date.today() - timedelta(days=10))
         self.assertEqual(data["total_outstanding"], Decimal("300000"))
 
-    def test_cancelled_invoice_excluded_from_all_historical_aging(self):
+    def test_cancelled_invoice_is_excluded_from_the_day_it_was_cancelled(self):
         """
-        The known, honest, narrow limitation, explicitly tested as
-        such — not silently passing. See aging_ar()'s own docstring
-        for the full reasoning: Invoice stores no cancellation
-        timestamp at all, so a currently-cancelled invoice is
-        excluded from every as_of, not just dates on/after its real
-        (unknown) cancellation date.
+        A cancelled invoice is gone from the day it was cancelled. Its
+        earlier dates, where it was still owed, are covered by
+        test_posting_dates.ReceivableDateTests (26 Dec 2026).
         """
         invoice_id = self._new_issued_invoice(Decimal("250000"))
-        Invoice.objects.filter(pk=invoice_id).update(created_at=timezone.now() - timedelta(days=10))
+        _backdate_issue([invoice_id], timezone.now() - timedelta(days=10))
         with self.captureOnCommitCallbacks(execute=True):
             self.client.patch(f"/api/invoices/{invoice_id}/status/", {"status": "CANCELLED"}, format="json")
 

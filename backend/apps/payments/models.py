@@ -642,7 +642,9 @@ class OperatingExpense(TenantScopedModel):
         with transaction.atomic():
             from apps.accounting.models import AccountingPeriod
             resolved_paid_at = paid_at or timezone.now()
-            AccountingPeriod.assert_open_for_posting(organization, resolved_paid_at.date())
+            from apps.accounting.periods import safe_local_date
+            paid_on = safe_local_date(resolved_paid_at)
+            AccountingPeriod.assert_open_for_posting(organization, paid_on)
 
             expense = cls.objects.create(
                 organization=organization, account=account, amount=amount,
@@ -667,7 +669,7 @@ class OperatingExpense(TenantScopedModel):
                 # paid_at date, not "whenever this event happens to
                 # get published" — see OperatingExpenseRecorded's own
                 # docstring for the full story.
-                transaction_date=resolved_paid_at.date(),
+                transaction_date=paid_on,
             ))
 
         return expense

@@ -62,10 +62,17 @@ class SupplierInvoiceReceived(DomainEvent):
     Posting rule: Dr Accrued Inventory - Unbilled AP (2010) / Cr
     Accounts Payable (2001), both for `amount` — clears the GRNI
     liability into a real payable owed to the supplier.
+
+    transaction_date, added 26 Dec 2026 — the supplier's own invoice date
+    (Tanggal Invoice). Without it an invoice dated 29 Dec but entered on
+    3 Jan counted as December in Utang and as January in the ledger.
+    None only on Outbox rows stored before this field existed: a replay
+    posts those on occurred_at, as before.
     """
     supplier_invoice_id: uuid.UUID
     supplier_id: uuid.UUID
     amount: Decimal
+    transaction_date: date | None = None
     event_type: str = field(init=False, default="SupplierInvoiceReceived", kw_only=True)
 
 @dataclass(frozen=True)
@@ -92,12 +99,18 @@ class PurchaseReturned(DomainEvent):
     Case C (return after the supplier invoice has been PAID) still
     has no posting rule at all — deliberately deferred, blocked
     outright at the model layer before this event would ever fire.
+
+    transaction_date, added 26 Dec 2026 — the day the goods went back
+    (Tanggal Retur). Without it a backdated return reduced the wrong month.
+    None only on Outbox rows stored before this field existed: a replay
+    posts those on occurred_at, as before.
     """
     purchase_return_id: uuid.UUID
     goods_received_note_id: uuid.UUID
     amount: Decimal
     line_item_count: int
     debit_account_code: str
+    transaction_date: date | None = None
     event_type: str = field(init=False, default="PurchaseReturned", kw_only=True)
 
 

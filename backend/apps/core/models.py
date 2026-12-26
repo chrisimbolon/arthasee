@@ -10,6 +10,7 @@ models that derive their org from a relation instead of expecting
 the caller to set it explicitly.
 """
 import uuid
+from datetime import timedelta
 
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import models
@@ -46,6 +47,12 @@ class TenantScopedModel(models.Model):
             if resolved is not None:
                 self.organization = resolved
         super().save(*args, **kwargs)
+
+
+# 26 Dec 2026 — a PENDING event older than this is stuck: the action was saved,
+# but the process stopped before its journal was posted. One definition, used
+# by the platform overview and by replay_failed_events.
+OUTBOX_STUCK_AFTER = timedelta(minutes=10)
 
 
 class Outbox(TenantScopedModel):

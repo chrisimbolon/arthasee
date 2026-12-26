@@ -28,12 +28,12 @@ Health status per shop:
 """
 from datetime import timedelta
 
+from apps.core.models import OUTBOX_STUCK_AFTER as STUCK_AFTER
 from django.utils import timezone
 
 from .models import Organization, OrganizationMembership
 
 CONTROL_ACCOUNTS = ("1201", "1301", "2001")
-STUCK_AFTER = timedelta(minutes=10)
 ERROR_PREVIEW = 200
 
 

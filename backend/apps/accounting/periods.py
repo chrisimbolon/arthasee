@@ -88,6 +88,21 @@ def safe_local_date(dt):
         return timezone.localtime(dt).date()
     return dt.date()
 
+
+def assert_not_future(day, label: str) -> None:
+    """
+    26 Dec 2026 — a date a person picks for something that has already
+    happened (Tanggal Servis, Tanggal Invoice, Tanggal Retur) can't be later
+    than the shop's own today. Journals post on that date, so a mistyped
+    month would otherwise land in a period nobody is looking at.
+    """
+    today = safe_local_date(timezone.now())
+    if day > today:
+        raise ValueError(
+            f"{label} ({day:%d-%m-%Y}) tidak boleh melewati hari ini ({today:%d-%m-%Y})."
+        )
+
+
 def ensure_period_for_org(organization, year: int, month: int) -> AccountingPeriod:
     """
     Idempotent — get_or_create per (organization, year, month). Same

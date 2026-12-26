@@ -107,10 +107,11 @@ Real, deliberate design, confirmed with Chris before writing this:
      .compute_variance(), and .post() below for the full mechanism.
 """
 import uuid
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from apps.core.models import TenantScopedModel
-from django.db import models, transaction
+from django.db import IntegrityError, connection, models, transaction
 from django.db.models import Sum
 
 _UNSET = object()  # real sentinel — see Account.apply_edit()'s own docstring
@@ -559,11 +560,30 @@ class AccountingPeriod(TenantScopedModel):
         return not (self.is_closed or self.is_locked)
 
     @classmethod
+    def _covering(cls, organization, posting_date):
+        """
+        The period covering `posting_date`, read with a SHARED row lock
+        (26 Dec 2026, Roadmap #15). None if there is no such period.
+
+        FOR SHARE lets any number of postings into the same month run side
+        by side, but makes them and close() wait for each other: close()
+        can't start while one is halfway, and one that waited for close()
+        sees the month as closed. Raw SQL because Django's
+        select_for_update() only offers exclusive locks, which would queue
+        every transaction in the shop behind the previous one. Outside a
+        transaction it is an ordinary read.
+        """
+        table = connection.ops.quote_name(cls._meta.db_table)
+        rows = cls.objects.raw(
+            f"SELECT * FROM {table} WHERE organization_id = %s "
+            f"AND start_date <= %s AND end_date >= %s FOR SHARE",
+            [organization.pk, posting_date, posting_date],
+        )
+        return next(iter(rows), None)
+
+    @classmethod
     def assert_open_for_posting(cls, organization, posting_date):
-        period = cls.objects.filter(
-            organization=organization,
-            start_date__lte=posting_date, end_date__gte=posting_date,
-        ).first()
+        period = cls._covering(organization, posting_date)
         if period is None:
             raise ValueError(
                 f"Tidak ada periode akuntansi yang mencakup tanggal {posting_date} "
@@ -577,43 +597,99 @@ class AccountingPeriod(TenantScopedModel):
             )
         return period    
 
+    def unposted_event_count(self) -> int:
+        """
+        26 Dec 2026 — events that belong in this month but have no journal
+        yet: FAILED, or PENDING (committed, posting not finished). Each is
+        dated the way journal_generator dates its journal: the frozen
+        transaction_date if it has one, else the local day it happened.
+        """
+        from apps.accounting.periods import safe_local_date
+        from apps.core.models import Outbox
+
+        unposted = (
+            Outbox.objects.filter(organization=self.organization)
+            .exclude(status=Outbox.Status.PROCESSED)
+            .values_list("payload", "occurred_at")
+        )
+        count = 0
+        for payload, occurred_at in unposted:
+            chosen = payload.get("transaction_date")
+            day = date.fromisoformat(chosen) if chosen else safe_local_date(occurred_at)
+            if self.start_date <= day <= self.end_date:
+                count += 1
+        return count
+
     def close(self, *, closed_by=None):
+        """
+        Closes this month for good: depreciation, then the closing entry
+        into Retained Earnings, then is_closed.
+
+        26 Dec 2026 (Roadmap #15) — two rules and a real lock, agreed with
+        Chris:
+          - only a month that has ended can be closed. Nobody can close
+            early, the owner included, because a closed month can never be
+            closed a second time;
+          - not while the month has unposted events: once it is closed they
+            could never be posted where they belong;
+          - this row stays locked for the whole close, and everything that
+            posts takes a shared lock on it (see _covering), so nothing
+            slips in between adding up the month and closing it.
+        """
+        from apps.accounting.periods import safe_local_date
         from apps.accounting.reports import _period_totals
         from django.utils import timezone
 
-        if self.closed_at is not None:
-            raise ValueError(
-                "Periode ini sudah pernah ditutup sebelumnya — tidak bisa ditutup "
-                "ulang, bahkan setelah dibuka kembali. Diperlukan penanganan manual "
-                "untuk koreksi lebih lanjut."
-            )
-
-        # 9 Sep 2026 — Phase 18, Task 18.6. Real, deliberate LOOSENING
-        # of this exact guard (added 4 Sep 2026) — now conditional on
-        # the organization's own requires_sequential_period_closing
-        # flag (Organization model, apps.organizations). default=True
-        # means every existing organization gets byte-identical
-        # behavior to before this shipped; only an organization that
-        # explicitly opts out via Pengaturan Bengkel can close periods
-        # out of order. See that field's own docstring for the full
-        # reasoning — sequential closing is a real, deliberate ERP-
-        # level policy choice, not an accounting law, per Chris's own
-        # confirmed call. Every OTHER guard in this method (the
-        # closed_at check above, the permanent closed_at marker set
-        # below) is completely unaffected by this flag — it only ever
-        # relaxes the sequential-order check specifically.
-        if self.organization.requires_sequential_period_closing:
-            earlier_open_period = AccountingPeriod.objects.filter(
-                organization=self.organization, start_date__lt=self.start_date, is_closed=False,
-            ).order_by("start_date").first()
-            if earlier_open_period is not None:
+        with transaction.atomic():
+            # no_key is enough to wait for, and block, every FOR SHARE.
+            locked = AccountingPeriod.objects.select_for_update(no_key=True).get(pk=self.pk)
+            if locked.closed_at is not None:
                 raise ValueError(
-                    f"Periode {earlier_open_period.start_date}–{earlier_open_period.end_date} "
-                    f"masih belum ditutup — tutup periode-periode sebelumnya secara "
-                    f"berurutan terlebih dahulu."
+                    "Periode ini sudah pernah ditutup sebelumnya — tidak bisa ditutup "
+                    "ulang, bahkan setelah dibuka kembali. Diperlukan penanganan manual "
+                    "untuk koreksi lebih lanjut."
                 )
 
-        with transaction.atomic():
+            if safe_local_date(timezone.now()) <= self.end_date:
+                first_day = self.end_date + timedelta(days=1)
+                raise ValueError(
+                    f"Periode {self.start_date}–{self.end_date} belum berakhir — "
+                    f"baru bisa ditutup mulai {first_day}."
+                )
+
+            # 9 Sep 2026 — Phase 18, Task 18.6. Real, deliberate LOOSENING
+            # of this exact guard (added 4 Sep 2026) — now conditional on
+            # the organization's own requires_sequential_period_closing
+            # flag (Organization model, apps.organizations). default=True
+            # means every existing organization gets byte-identical
+            # behavior to before this shipped; only an organization that
+            # explicitly opts out via Pengaturan Bengkel can close periods
+            # out of order. See that field's own docstring for the full
+            # reasoning — sequential closing is a real, deliberate ERP-
+            # level policy choice, not an accounting law, per Chris's own
+            # confirmed call. Every OTHER guard in this method (the
+            # closed_at check above, the permanent closed_at marker set
+            # below) is completely unaffected by this flag — it only ever
+            # relaxes the sequential-order check specifically.
+            if self.organization.requires_sequential_period_closing:
+                earlier_open_period = AccountingPeriod.objects.filter(
+                    organization=self.organization, start_date__lt=self.start_date, is_closed=False,
+                ).order_by("start_date").first()
+                if earlier_open_period is not None:
+                    raise ValueError(
+                        f"Periode {earlier_open_period.start_date}–{earlier_open_period.end_date} "
+                        f"masih belum ditutup — tutup periode-periode sebelumnya secara "
+                        f"berurutan terlebih dahulu."
+                    )
+
+            unposted = self.unposted_event_count()
+            if unposted:
+                raise ValueError(
+                    f"Ada {unposted} transaksi di periode ini yang belum masuk jurnal, "
+                    f"jadi periode belum bisa ditutup. Buka Jurnal untuk melihat posting "
+                    f"yang gagal, lalu hubungi admin Arthasee."
+                )
+
             DepreciationRun.execute(organization=self.organization, accounting_period=self, run_by=closed_by)
 
             revenue_rows, total_revenue = _period_totals(
@@ -860,10 +936,8 @@ class JournalEntry(TenantScopedModel):
 
         with transaction.atomic():
             if accounting_period is None:
-                accounting_period = AccountingPeriod.objects.filter(
-                    organization=organization,
-                    start_date__lte=posting_date, end_date__gte=posting_date,
-                ).first()
+                # Shared lock: close() can't run while this entry is written.
+                accounting_period = AccountingPeriod._covering(organization, posting_date)
 
             if accounting_period is None:
                 raise ValueError(

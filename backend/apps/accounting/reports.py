@@ -19,6 +19,8 @@ from apps.accounting.models import (Account, AccountingPeriod, JournalEntry,
                                     JournalLine, OpeningBalancePayable,
                                     OpeningBalanceReceivable,
                                     OpeningBalanceSession)
+from apps.accounting.periods import safe_local_date
+from apps.core.models import Outbox
 from apps.inventory.models import Part
 from apps.invoicing.models import Invoice
 from apps.purchasing.models import SupplierInvoice
@@ -472,54 +474,48 @@ def _age_bucket(age_days: int) -> str:
     return "90+"
 
 
+def _receivable_dates(organization):
+    """
+    26 Dec 2026 — when each invoice entered Piutang and, if it was cancelled
+    unpaid, when it left: ({issued_event_id: day}, {invoice id: day}).
+
+    Read from the Outbox because those two events are what the ledger posts
+    from, on that same local day (journal_generator, cancellations). Invoice
+    itself stores neither date.
+    """
+    events = Outbox.objects.filter(organization=organization)
+    issued = {
+        event_id: safe_local_date(occurred_at)
+        for event_id, occurred_at in
+        events.filter(event_type="InvoiceIssued").values_list("event_id", "occurred_at")
+    }
+    cancelled = {
+        payload.get("invoice_id"): safe_local_date(occurred_at)
+        for payload, occurred_at in
+        events.filter(event_type="InvoiceCancelled").values_list("payload", "occurred_at")
+    }
+    return issued, cancelled
+
+
 def aging_ar(organization, *, as_of=None) -> dict:
     """
-    Reads the real sub-ledger (Invoice rows), not the GL — AR (1201)
-    is a single control account; individual invoice detail only
-    exists in apps.invoicing.Invoice. Ages from created_at — Invoice
-    has no separate "issued_at" timestamp (only issued_event_id, a
-    reference, not a date), so created_at is the closest real proxy
-    for "when this became a receivable" (Chris's own explicit call).
+    Reads the real sub-ledger (Invoice rows), not the GL — AR (1201) is a
+    single control account; per-invoice detail only exists on Invoice.
 
-    5 Sep 2026 — real point-in-time fix, found via a design-review
-    trace, not a live incident: the previous version filtered by
-    status="ISSUED" (today's CURRENT status) and read balance_due
-    (which sums EVERY real Payment ever, with no date boundary) —
-    both silently wrong for any as_of other than "today." A fully-
-    paid invoice from three months ago would vanish entirely from a
-    report re-run for that same historical date, even though it
-    genuinely was outstanding then — the exact trust-destroying gap
-    a real reconciliation or audit of an old month would hit.
+    26 Dec 2026 — an invoice counts from the day it was ISSUED, not the day
+    its draft was made, and a cancelled one counts until the day it was
+    cancelled (_receivable_dates()). That is exactly when 1201 moves, so for
+    any as_of this report and the ledger agree. Before, a draft made on
+    30 Dec and issued on 2 Jan was December here and January in the ledger,
+    and a cancelled invoice vanished from every earlier month too.
+    An invoice whose InvoiceIssued event is no longer in the Outbox falls
+    back to created_at.
 
-    Real fix: issued_event_id__isnull=False replaces the status
-    filter — that field is set ONLY at the real DRAFT -> ISSUED
-    transition and is PERMANENT once set, unlike status (which
-    mutates forward to PAID/CANCELLED). This correctly re-includes
-    invoices now showing PAID or CANCELLED that genuinely were real
-    receivables as of an earlier as_of. balance_due is replaced with
-    a real date-bounded payment sum (Payment.received_at <= as_of),
-    never Invoice.balance_due's own lifetime total.
-
-    Known, honest, narrow limitation: a CURRENTLY-cancelled invoice
-    is excluded from historical aging entirely, for every as_of, not
-    only for as_of on/after its real cancellation date. Invoice
-    stores no cancellation timestamp at all (only issued_event_id —
-    there is no cancelled_event_id or cancelled_at field anywhere on
-    this model), so there is no way to know whether a given as_of
-    falls before or after the real cancellation. This is the
-    deliberately SAFE direction to be wrong in: it only under-
-    reports for an as_of that genuinely falls inside the narrow
-    window between a real issue and a real cancellation (and
-    InvoiceCancelled only ever fires for a ZERO-PAYMENT invoice —
-    see that event's own docstring — so this window is real but
-    low-stakes). The alternative this replaces — showing a cancelled
-    invoice as outstanding forever, for any as_of after cancellation
-    — was a far more common and more damaging failure. A fully
-    correct fix needs either a stored cancellation date on Invoice,
-    or deriving one from the GL via the InvoiceCancelled event's own
-    posting_date (the same technique trace_forward.py already uses)
-    — real, separate, scoped follow-up work, not silently attempted
-    here.
+    5 Sep 2026 — point-in-time, for any as_of: issued_event_id is set only
+    at DRAFT -> ISSUED and never cleared, unlike status, and payments are
+    summed only up to as_of, never Invoice.balance_due's lifetime total. A
+    refunded invoice needs no date of its own: its payments already bring it
+    to zero.
 
     3 Sep 2026 — Opening Balance onboarding. A legacy receivable from
     before the shop used Arthasee is real, outstanding money owed —
@@ -546,17 +542,24 @@ def aging_ar(organization, *, as_of=None) -> dict:
     invoices = (
         Invoice.objects
         .filter(organization=organization, issued_event_id__isnull=False)
-        .exclude(status="CANCELLED")
-        .prefetch_related("payments")
+        .prefetch_related("payments", "line_items")
     )
+    issued, cancelled = _receivable_dates(organization)
 
     rows = []
     buckets = {"0-30": Decimal("0"), "31-60": Decimal("0"), "61-90": Decimal("0"), "90+": Decimal("0")}
     total_outstanding = Decimal("0")
 
     for invoice in invoices:
-        if invoice.created_at.date() > as_of:
+        issued_on = issued.get(invoice.issued_event_id) or safe_local_date(invoice.created_at)
+        if issued_on > as_of:
             continue  # not yet issued as of this historical date
+        if invoice.status == "CANCELLED":
+            cancelled_on = cancelled.get(str(invoice.id))
+            if cancelled_on is None and not invoice.payments.all():
+                continue  # cancelled at an unknown date: leave it out
+            if cancelled_on is not None and cancelled_on <= as_of:
+                continue
 
         # Date-bounded sum, computed in Python over the already-
         # prefetched payments — a real, deliberate choice to avoid
@@ -564,14 +567,14 @@ def aging_ar(organization, *, as_of=None) -> dict:
         # performance discipline Invoice.total_paid's own "sum on
         # read" already follows.
         paid_as_of = sum(
-            (p.amount for p in invoice.payments.all() if p.received_at.date() <= as_of),
+            (p.amount for p in invoice.payments.all() if safe_local_date(p.received_at) <= as_of),
             Decimal("0"),
         )
         balance_due_as_of = invoice.total - invoice.deposit_amount - paid_as_of
         if balance_due_as_of <= Decimal("0"):
             continue  # fully covered by payments as of this date, not really outstanding
 
-        age_days = (as_of - invoice.created_at.date()).days
+        age_days = (as_of - issued_on).days
         bucket = _age_bucket(age_days)
         rows.append({
             "id": str(invoice.id),
@@ -660,7 +663,7 @@ def aging_ap(organization, *, as_of=None) -> dict:
 
     for invoice in invoices:
         paid_as_of = sum(
-            (p.amount for p in invoice.supplier_payments.all() if p.paid_at.date() <= as_of),
+            (p.amount for p in invoice.supplier_payments.all() if safe_local_date(p.paid_at) <= as_of),
             Decimal("0"),
         )
         balance_due_as_of = invoice.amount - paid_as_of
@@ -795,7 +798,7 @@ def dashboard_financial_summary(organization, *, as_of=None) -> dict:
 
     AR's "overdue" callout reuses aging_ar()'s own buckets directly
     (everything outside "0-30") — safe to do, because Invoice ages
-    from created_at, which can never be in the future relative to
+    from its issue date, which can never be in the future relative to
     as_of, so that bucket boundary means what it looks like it means.
     3 Sep 2026 — this also means the AR side of this function picks
     up Opening Balance receivables automatically, for free, the
