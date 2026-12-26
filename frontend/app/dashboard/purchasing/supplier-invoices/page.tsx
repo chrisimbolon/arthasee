@@ -244,7 +244,15 @@ export default function SupplierInvoicesPage() {
                     </Link>
                   </td>
                   <td>{inv.supplier_name}</td>
-                  <td className="mono">{formatRupiah(inv.amount)}</td>
+                  <td className="mono">
+                    {formatRupiah(inv.amount)}
+                    {toNumber(inv.returned_value) > 0 && (
+                      <div style={{ fontSize: 11.5, color: "var(--steel)" }}>
+                        Diretur {formatRupiah(inv.returned_value)}
+                        {inv.status === "UNPAID" && <> · sisa {formatRupiah(inv.balance_due)}</>}
+                      </div>
+                    )}
+                  </td>
                   <td style={{ fontSize: 13, color: "var(--steel)" }}>{new Date(inv.invoice_date).toLocaleDateString("id-ID")}</td>
                   <td style={{ fontSize: 13, color: "var(--steel)" }}>{inv.due_date ? new Date(inv.due_date).toLocaleDateString("id-ID") : "—"}</td>
                   <td><span className={`pill ${inv.status === "PAID" ? "ok" : "due"}`}>{inv.status === "PAID" ? "Lunas" : "Belum Dibayar"}</span></td>

@@ -459,6 +459,9 @@ function InvoiceDetailContent() {
   // the first click; on a phone that is one stray thumb).
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [cancelError, setCancelError] = useState<SheetErrorValue | null>(null);
+  // 26 Dec 2026 (#74) — Terbitkan too: it posts to the books and locks the lines.
+  const [confirmIssue, setConfirmIssue] = useState(false);
+  const [issueError, setIssueError] = useState<SheetErrorValue | null>(null);
 
   const load = () =>
     invoicesApi.get(invoiceId)
@@ -482,18 +485,19 @@ function InvoiceDetailContent() {
     });
   }, []);
 
-  const changeStatus = async (status: InvoiceStatus) => {
-    if (!invoice) return;
-    setUpdating(true); setError(null); setBlocked(null);
+  const issueInvoice = async () => {
+    if (!invoice || updating) return;
+    setUpdating(true); setIssueError(null); setError(null); setBlocked(null);
     try {
-      const updated = await invoicesApi.updateStatus(invoice.id, status);
+      const updated = await invoicesApi.updateStatus(invoice.id, "ISSUED");
       setInvoice(updated);
+      setConfirmIssue(false);
     } catch (err) {
       // 20 Sep 2026 — DRAFT -> ISSUED is a readiness-gated action (cancelling is
-      // deliberately not). A gate 409 used to fall into the generic line below.
-      const gate = readinessBlockFromError(err, "Invoice belum dapat diterbitkan.");
-      if (gate) setBlocked(gate);
-      else setError("Gagal mengubah status invoice.");
+      // deliberately not). Its reasons show in the sheet, and on the page behind
+      // it, where the notice also has its "fix this" buttons.
+      setIssueError(sheetErrorFrom(err, "Invoice belum dapat diterbitkan."));
+      setBlocked(readinessBlockFromError(err, "Invoice belum dapat diterbitkan."));
     } finally {
       setUpdating(false);
     }
@@ -1002,7 +1006,8 @@ function InvoiceDetailContent() {
       <div className="no-print wod-actions inv-actions">
       <div className="wod-actions-row" style={{ justifyContent: "center" }}>
         {invoice.status === "DRAFT" && (
-          <button className="btn-rust wod-actions-main" disabled={updating || partPending} onClick={() => changeStatus("ISSUED")}
+          <button className="btn-rust wod-actions-main" disabled={updating || partPending}
+            onClick={() => { setIssueError(null); setConfirmIssue(true); }}
             title={partPending ? "Selesaikan atau batalkan pengembalian / tidak ditagih part dulu" : undefined}>
             Terbitkan Invoice
           </button>
@@ -1040,6 +1045,28 @@ function InvoiceDetailContent() {
         )}
       </div>
       </div>
+      )}
+
+      {confirmIssue && (
+        <Sheet
+          busy={updating} onClose={() => setConfirmIssue(false)}
+          title={<>Terbitkan invoice <span className="mono">{invoice.number}</span>?</>}
+        >
+          <dl className="sheet-facts">
+            <div><dt>Pelanggan</dt><dd>{invoice.customer_name_snapshot}</dd></div>
+            <div><dt>Plat</dt><dd className="mono">{invoice.license_plate_snapshot}</dd></div>
+            <div><dt>Total</dt><dd className="mono" style={{ fontWeight: 600 }}>{money(invoice.total)}</dd></div>
+          </dl>
+          <p className="sheet-note">Invoice masuk ke pembukuan. Setelah terbit, jasa, part, dan harganya tidak bisa diubah lagi.</p>
+          <SheetError error={issueError} />
+          <div className="sheet-actions">
+            <button type="button" className="btn-rust sheet-btn" onClick={issueInvoice} disabled={updating}>
+              {updating && <Loader2 size={16} style={{ animation: "spin 1s linear infinite" }} aria-hidden="true" />}
+              Ya, terbitkan
+            </button>
+          </div>
+          <button type="button" className="sheet-cancel" onClick={() => setConfirmIssue(false)} disabled={updating}>Batal</button>
+        </Sheet>
       )}
 
       {confirmCancel && (

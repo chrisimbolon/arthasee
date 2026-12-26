@@ -7,6 +7,7 @@
 // =============================================================================
 import { useActionItems } from "@/components/layout/ActionItemsContext";
 import ReadinessBlockNotice from "@/components/readiness/ReadinessBlockNotice";
+import Sheet, { SheetError, sheetErrorFrom, SheetErrorValue } from "@/components/ui/Sheet";
 import {
   Estimate, EstimateLineKind, EstimateRejectionReason, estimateLineItemsApi, estimatesApi,
 } from "@/lib/api/estimates";
@@ -14,7 +15,7 @@ import { organizationsApi } from "@/lib/api/organizations";
 import JasaSearchInput, { priceLabel } from "@/components/service/JasaSearchInput";
 import { Part, ServiceItem, partsApi, serviceItemsApi } from "@/lib/api/service";
 import { ReadinessBlockedError, readinessBlockFromError } from "@/lib/readiness";
-import { ArrowLeft, Download, Loader2, Plus, Printer, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Download, Loader2, Plus, Printer, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
@@ -498,6 +499,10 @@ function EstimateDetailContent() {
   const [rejectReason, setRejectReason] = useState<EstimateRejectionReason>("TOO_EXPENSIVE");
   const [rejectNotes, setRejectNotes] = useState("");
   const [rejecting, setRejecting] = useState(false);
+  // 26 Dec 2026 (#74) — Setujui asks once more: it creates the Work Order and
+  // takes the parts out of stock, and can't be undone.
+  const [confirmApprove, setConfirmApprove] = useState(false);
+  const [approveError, setApproveError] = useState<SheetErrorValue | null>(null);
   const odometerRef = useRef<FieldCardHandle>(null);
   const diagnosisRef = useRef<FieldCardHandle>(null);
 
@@ -521,9 +526,8 @@ function EstimateDetailContent() {
     });
   }, []);
 
-  const handleApprove = async () => {
-    // A Rp 0 estimate is a legitimate edge case (e.g. testing, or a
-    // genuinely free courtesy check) but far more often it means
+  // Saves what is still typed, then opens the confirm sheet.
+  const askApprove = async () => {
     // Chris's own explicit ask, 1 Aug QA: three separate small
     // "Simpan" buttons on this page (KM Saat Masuk, Catatan dan
     // Analisa) made it too easy to lose a real typed value if
@@ -532,38 +536,36 @@ function EstimateDetailContent() {
     // a no-op if nothing's actually unsaved, and a genuine failure
     // (e.g. the odometer's own hard-block) aborts the approval
     // outright instead of silently discarding the value.
-    setError(null); setBlocked(null);
+    if (busy) return;
+    setBusy(true); setError(null); setBlocked(null);
     try {
       await odometerRef.current?.flush();
       await diagnosisRef.current?.flush();
     } catch {
       setError("Ada perubahan (KM atau catatan) yang gagal disimpan — perbaiki dulu sebelum menyetujui.");
       return;
+    } finally {
+      setBusy(false);
     }
+    setApproveError(null);
+    setConfirmApprove(true);
+  };
 
-    // someone moving fast approved before actually filling in line
-    // items — worth one honest pause before committing to it, same
-    // reasoning as the material-line-deletion reason prompt.
-    if (Number(estimate?.total ?? 0) === 0) {
-      const proceed = window.confirm("Estimasi ini belum punya item — lanjutkan?");
-      if (!proceed) return;
-    }
-    setBusy(true); setError(null); setBlocked(null);
+  const handleApprove = async () => {
+    if (busy) return;
+    setBusy(true); setApproveError(null); setBlocked(null);
     try {
       await estimatesApi.approve(estimateId);
+      setConfirmApprove(false);
       load();
       void refreshActionItems(true);
     } catch (err) {
       // 20 Sep 2026 — approval is a readiness-gated action (creating an estimate is
       // deliberately not). The gate's `message` is only a generic summary sentence;
-      // the specific reasons live in `blocks`, so show those.
-      const gate = readinessBlockFromError(err, "Estimasi belum dapat disetujui.");
-      if (gate) {
-        setBlocked(gate);
-      } else {
-        const apiMessage = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
-        setError(apiMessage || "Gagal menyetujui estimasi.");
-      }
+      // the specific reasons live in `blocks`, so show those — in the sheet, and
+      // on the page behind it, where the notice also has its "fix this" buttons.
+      setApproveError(sheetErrorFrom(err, "Estimasi belum dapat disetujui."));
+      setBlocked(readinessBlockFromError(err, "Estimasi belum dapat disetujui."));
     } finally {
       setBusy(false);
     }
@@ -623,7 +625,7 @@ function EstimateDetailContent() {
   }
 
   // Same "has anything real been added yet" check already used for
-  // the Rp 0 approve-confirmation below — a real Parts or Jasa line
+  // the Rp 0 warning in the approve sheet — a real Parts or Jasa line
   // is what makes this an actual document worth sending, not just
   // an empty PENDING estimate carrying a header and Rp 0 everywhere.
   const hasContent = Number(estimate.total) > 0;
@@ -710,7 +712,7 @@ function EstimateDetailContent() {
           <div className="wod-actions">
             <div className="wod-actions-row">
               <button className="btn-ghost" disabled={busy} onClick={() => setRejecting(true)}>Tolak</button>
-              <button className="btn-rust wod-actions-main" disabled={busy} onClick={handleApprove}>Setujui Estimasi</button>
+              <button className="btn-rust wod-actions-main" disabled={busy} onClick={askApprove}>Setujui Estimasi</button>
             </div>
           </div>
         )}
@@ -732,6 +734,31 @@ function EstimateDetailContent() {
               <button className="btn-ghost" disabled={busy} onClick={() => setRejecting(false)}>Batal</button>
             </div>
           </div>
+        )}
+
+        {confirmApprove && (
+          <Sheet
+            busy={busy} onClose={() => setConfirmApprove(false)}
+            title={<>Setujui estimasi <span className="mono">#{estimate.number}</span>?</>}
+          >
+            <dl className="sheet-facts">
+              <div><dt>Kendaraan</dt><dd className="mono">{estimate.vehicle_plate}</dd></div>
+              <div><dt>Pelanggan</dt><dd>{estimate.customer_name || "—"}</dd></div>
+              <div><dt>Total</dt><dd className="mono" style={{ fontWeight: 600 }}>{money(estimate.total)}</dd></div>
+            </dl>
+            <p className="sheet-note">Estimasi menjadi Work Order, dan part di dalamnya langsung keluar dari stok.</p>
+            {!hasContent && (
+              <p className="sheet-warn"><AlertTriangle size={15} aria-hidden="true" /> Estimasi ini belum punya item (Rp 0).</p>
+            )}
+            <SheetError error={approveError} />
+            <div className="sheet-actions">
+              <button type="button" className="btn-rust sheet-btn" onClick={handleApprove} disabled={busy}>
+                {busy && <Loader2 size={16} style={{ animation: "spin 1s linear infinite" }} aria-hidden="true" />}
+                Ya, setujui
+              </button>
+            </div>
+            <button type="button" className="sheet-cancel" onClick={() => setConfirmApprove(false)} disabled={busy}>Batal</button>
+          </Sheet>
         )}
       </div>
     </div>

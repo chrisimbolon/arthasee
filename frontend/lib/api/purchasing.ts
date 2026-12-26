@@ -106,6 +106,10 @@ export interface SupplierInvoice {
   supplier_invoice_number: string;
   goods_received_notes: string[];
   amount: string;
+  // 26 Dec 2026 — goods returned after this invoice arrived, and what is
+  // still to be paid (amount - returned - paid). Always from the server.
+  returned_value: string;
+  balance_due: string;
   // Made's own confirmed request, 25 Aug meeting — a real file so
   // the physical supplier invoice isn't lost. null until uploaded
   // via supplierInvoicesApi.uploadAttachment() — an invoice can be
