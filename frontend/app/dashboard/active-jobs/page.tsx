@@ -35,8 +35,13 @@
 //   - ?untuk=foto -- "Foto ke WO" from Ringkasan: pick a WO, land on its
 //     photos (work-order-detail ...#foto).
 //   The chosen tab lives in the URL, so Back from a WO returns to it.
+//
+// 26 Dec 2026 -- filters for mechanic, date, payment and brand/model (Pak
+// Made), also in the URL: WorkOrderFilterBar and lib/workOrderFilters.ts.
+import WorkOrderFilterBar from "@/components/workorders/WorkOrderFilterBar";
 import { InvoiceStatus } from "@/lib/api/invoicing";
 import { WorkOrderListFilter, WorkOrderMasterListRow, WorkOrderStatus, workOrderMasterListApi } from "@/lib/api/workorders";
+import { activeFilterCount, filterParams, filtersFromParams, WorkOrderFilters, writeFilters } from "@/lib/workOrderFilters";
 import { Camera, ChevronRight, Loader2, Search, Wrench } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -100,8 +105,12 @@ function ActiveJobsContent() {
   const forPhoto = searchParams.get("untuk") === "foto";
   const [rows, setRows] = useState<WorkOrderMasterListRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [statusFilter, setStatusFilter] = useState<Tab>(() => tabFromParam(searchParams.get("status")));
   const [search, setSearch] = useState("");
+  const filters = filtersFromParams(searchParams);
+  const filterKey = JSON.stringify(filters);
+  const isFiltered = statusFilter !== "ALL" || !!search || activeFilterCount(filters) > 0;
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Only the newest request may fill the list: a slow answer for an old tab
   // or search must not overwrite a newer one.
@@ -109,12 +118,14 @@ function ActiveJobsContent() {
 
   const load = () => {
     const seq = ++requestSeq.current;
-    setLoading(true);
+    setLoading(true); setFailed(false);
     workOrderMasterListApi.list({
+      ...filterParams(filters),
       status: statusFilter === "ALL" ? undefined : statusFilter,
       search: search || undefined,
     })
       .then((data) => { if (seq === requestSeq.current) setRows(data); })
+      .catch(() => { if (seq === requestSeq.current) { setRows([]); setFailed(true); } })
       .finally(() => { if (seq === requestSeq.current) setLoading(false); });
   };
 
@@ -123,22 +134,30 @@ function ActiveJobsContent() {
   const statusParam = searchParams.get("status");
   useEffect(() => { setStatusFilter(tabFromParam(statusParam)); }, [statusParam]);
 
-  const chooseTab = (tab: Tab) => {
-    setStatusFilter(tab);
+  const updateUrl = (change: (params: URLSearchParams) => void) => {
     const params = new URLSearchParams(searchParams.toString());
-    const value = paramFromTab(tab);
-    if (value) params.set("status", value); else params.delete("status");
+    change(params);
     const query = params.toString();
     router.replace(query ? `/dashboard/active-jobs?${query}` : "/dashboard/active-jobs", { scroll: false });
   };
 
-  // Status changes refetch immediately -- a tab click is already a
+  const chooseTab = (tab: Tab) => {
+    setStatusFilter(tab);
+    updateUrl((params) => {
+      const value = paramFromTab(tab);
+      if (value) params.set("status", value); else params.delete("status");
+    });
+  };
+
+  const chooseFilters = (next: WorkOrderFilters) => updateUrl((params) => writeFilters(params, next));
+
+  // Status and filter changes refetch immediately -- a tab click is already a
   // deliberate, single action. Search gets a real 400ms debounce --
   // this is server-side, per-keystroke traffic otherwise, same
   // reasoning already established for the invoice list and bank
   // statement import search boxes.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { load(); }, [statusFilter]);
+  useEffect(() => { load(); }, [statusFilter, filterKey]);
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(load, 400);
@@ -158,7 +177,7 @@ function ActiveJobsContent() {
         <p style={{ color: "var(--steel)", fontSize: 14 }}>
           {forPhoto
             ? "Pilih WO — foto langsung masuk ke WO itu."
-            : `${rows.length} work order ${statusFilter !== "ALL" || search ? "(terfilter)" : "tercatat"}`}
+            : `${rows.length} work order ${isFiltered ? "(terfilter)" : "tercatat"}`}
         </p>
       </div>
 
@@ -183,6 +202,8 @@ function ActiveJobsContent() {
         </div>
       </div>
 
+      <WorkOrderFilterBar filters={filters} onChange={chooseFilters} />
+
       <div className="card jobs-card" style={{ padding: 0, overflow: "hidden" }}>
         {loading ? (
           <div style={{ padding: 40, textAlign: "center", color: "var(--steel)" }}>
@@ -191,7 +212,7 @@ function ActiveJobsContent() {
         ) : rows.length === 0 ? (
           <div style={{ textAlign: "center", padding: 40, color: "var(--steel)" }}>
             <Wrench size={22} style={{ marginBottom: 10, opacity: 0.5 }} />
-            <p style={{ fontSize: 14 }}>Tidak ada work order untuk filter ini.</p>
+            <p style={{ fontSize: 14 }}>{failed ? "Gagal memuat work order. Periksa koneksi, lalu coba lagi." : "Tidak ada work order untuk filter ini."}</p>
           </div>
         ) : (
           <>

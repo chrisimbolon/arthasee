@@ -1,0 +1,555 @@
+/* =============================================================================
+   === frontend/app/landing.module.css ===
+   26 Dec 2026 — the public landing page. Phone first; wider screens add to it
+   at 700 px and 1024 px (the same phone limit as the app, Cheat Sheet §20).
+   A CSS module, so nothing here can touch the rest of the app.
+   ============================================================================= */
+
+.page {
+  --green: #096b3b;
+  --green-dark: #075c32;
+  --orange: #d9471f;
+  --black: #111111;
+  background: #fff;
+  color: #17181a;
+}
+
+.page a {
+  text-decoration: none;
+}
+
+.inner {
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 20px;
+}
+
+/* A section reached from the menu must not start at the very edge. */
+.page section {
+  scroll-margin-top: 12px;
+}
+
+.kicker {
+  margin: 0 0 10px;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--green);
+}
+
+.onDark .kicker {
+  color: #35b675;
+}
+
+.heading {
+  margin: 0;
+  font-family: Montserrat, sans-serif;
+  font-size: clamp(27px, 7.4vw, 40px);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 10px 24px;
+  border: 2px solid transparent;
+  border-radius: 4px;
+  font-size: 16px;
+  font-weight: 600;
+  color: #fff;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.orange { background: var(--orange); }
+.orange:hover { background: #c43d1b; }
+.green { background: var(--green); }
+.green:hover { background: var(--green-dark); }
+.outline { border-color: #fff; }
+.outline:hover { background: #fff; color: #17181a; }
+
+.page a:focus-visible,
+.page button:focus-visible {
+  outline: 3px solid #e8a93b;
+  outline-offset: 2px;
+}
+
+/* ── Menu ─────────────────────────────────────────────────────────────── */
+.nav {
+  position: relative;
+  z-index: 10;
+  background: var(--black);
+  color: #fff;
+}
+
+.navRow {
+  display: flex;
+  align-items: center;
+  min-height: 64px;
+  gap: 8px;
+}
+
+.logo {
+  display: block;
+  margin-right: auto;
+}
+
+.logo img {
+  display: block;
+  width: auto;
+  height: 34px;
+}
+
+.menuButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  margin-right: -12px;
+  border: 0;
+  background: transparent;
+  color: #fff;
+}
+
+.menu {
+  display: none;
+}
+
+.menuOpen {
+  display: flex;
+  flex-direction: column;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  padding: 4px 20px 20px;
+  background: var(--black);
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 14px 24px rgba(0, 0, 0, 0.35);
+}
+
+.menuLink {
+  display: flex;
+  align-items: center;
+  min-height: 50px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.menuLink:hover {
+  opacity: 0.7;
+}
+
+.menuCta {
+  margin-top: 16px;
+}
+
+/* ── Opening ──────────────────────────────────────────────────────────── */
+.hero {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: calc(100vh - 64px);
+  min-height: calc(100svh - 64px);
+  padding: 56px 0;
+  background: #17181a url("/hero-workshop.webp") 22% center / cover;
+  color: #fff;
+}
+
+.hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.62);
+}
+
+.hero > .inner {
+  position: relative;
+}
+
+.heroTitle {
+  max-width: 690px;
+  margin: 0;
+  font-family: Montserrat, sans-serif;
+  font-size: clamp(27px, 8.4vw, 54px);
+  font-style: italic;
+  font-weight: 700;
+  line-height: 1.04;
+  text-transform: uppercase;
+  overflow-wrap: break-word;
+}
+
+.heroText {
+  max-width: 610px;
+  margin: 22px 0 0;
+  font-size: 16.5px;
+  line-height: 1.65;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.heroButtons {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 28px;
+}
+
+.trust {
+  display: flex;
+  gap: 10px;
+  margin: 26px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+/* ── What it does ─────────────────────────────────────────────────────── */
+.features {
+  padding: 56px 0;
+}
+
+.facts {
+  display: grid;
+  gap: 0;
+  margin: 0 0 52px;
+  padding: 0;
+  list-style: none;
+}
+
+.facts li {
+  padding: 16px 0;
+  border-bottom: 1px solid #e5e5e5;
+}
+
+.factBig {
+  display: block;
+  font-family: Montserrat, sans-serif;
+  font-size: 27px;
+  font-style: italic;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.factSmall {
+  display: block;
+  margin-top: 6px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #5b5b5b;
+}
+
+.photoCards {
+  display: grid;
+  gap: 16px;
+  margin-top: 28px;
+}
+
+.photoCard {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  min-height: 300px;
+  padding: 20px;
+  overflow: hidden;
+  border-radius: 6px;
+  background-color: #17181a;
+  background-position: center;
+  background-size: cover;
+  color: #fff;
+}
+
+.photoCard::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.88), rgba(0, 0, 0, 0.45) 45%, transparent);
+}
+
+.photoCard > div {
+  position: relative;
+}
+
+.photoCard h3 {
+  margin: 0;
+  font-family: Montserrat, sans-serif;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.photoCard p {
+  margin: 8px 0 0;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.more {
+  display: grid;
+  gap: 22px;
+  margin: 36px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.point {
+  display: flex;
+  gap: 14px;
+}
+
+.tick {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--green);
+  color: #fff;
+}
+
+.point h3 {
+  margin: 2px 0 0;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.point p {
+  margin: 5px 0 0;
+  max-width: 460px;
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: #5b5b5b;
+}
+
+/* ── Why ──────────────────────────────────────────────────────────────── */
+.why {
+  padding: 56px 0;
+  background: var(--black);
+  color: #fff;
+}
+
+.split {
+  display: grid;
+  gap: 40px;
+  align-items: center;
+}
+
+.whyPhoto {
+  position: relative;
+  padding: 0 0 16px 16px;
+}
+
+.whyPhoto::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 45%;
+  height: 30%;
+  background: var(--green);
+}
+
+.whyPhoto img,
+.aboutPhoto img {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}
+
+.why .point p {
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.points {
+  display: grid;
+  gap: 24px;
+  margin: 28px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* ── About ────────────────────────────────────────────────────────────── */
+.about {
+  padding: 56px 0;
+}
+
+.aboutText {
+  border-left: 6px solid var(--green);
+  padding-left: 20px;
+}
+
+.aboutText p:last-child {
+  max-width: 520px;
+  margin: 18px 0 0;
+  font-size: 16px;
+  line-height: 1.65;
+  color: #4a4a4a;
+}
+
+/* ── Try it ───────────────────────────────────────────────────────────── */
+.cta {
+  padding: 64px 0;
+  background: linear-gradient(rgba(0, 0, 0, 0.8), rgba(0, 0, 0, 0.8)), #000 url("/cta-banner/cta-banner.webp") center / cover;
+  color: #fff;
+  text-align: center;
+}
+
+.cta p {
+  margin: 14px 0 24px;
+  font-size: 15.5px;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+/* ── Testimonial ──────────────────────────────────────────────────────── */
+.testimonial {
+  padding: 56px 0;
+  background: var(--black);
+  color: #fff;
+}
+
+.quote {
+  margin: 26px 0 0;
+  padding: 22px 20px;
+  border-radius: 4px;
+  background: #fff;
+  color: #444;
+}
+
+.quote blockquote {
+  max-width: 950px;
+  margin: 0;
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.6;
+}
+
+.person {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 20px;
+}
+
+.initials {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: var(--orange);
+  color: #fff;
+  font-weight: 700;
+}
+
+.personName {
+  display: block;
+  font-weight: 700;
+  color: #17181a;
+}
+
+.personShop {
+  display: block;
+  margin-top: 2px;
+  font-size: 14px;
+  color: #666;
+}
+
+/* ── Footer ───────────────────────────────────────────────────────────── */
+.footer {
+  padding: 28px 0 calc(28px + env(safe-area-inset-bottom));
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: #5b5b5b;
+}
+
+.footer .inner {
+  display: grid;
+  gap: 8px;
+}
+
+/* ── From 700 px: tablets, the open foldable ──────────────────────────── */
+@media (min-width: 700px) {
+  .inner { padding: 0 40px; }
+  .kicker { font-size: 14px; }
+  .features, .why, .about, .testimonial { padding: 72px 0; }
+  .heroButtons { flex-direction: row; }
+  .heroText { font-size: 18px; }
+
+  .facts { grid-template-columns: repeat(3, 1fr); gap: 28px; }
+  .facts li { padding: 0; border: 0; }
+
+  .photoCards { grid-template-columns: repeat(3, 1fr); }
+  .photoCard { min-height: 340px; padding: 18px; }
+  .more { grid-template-columns: repeat(2, 1fr); gap: 28px 36px; }
+
+  .quote { padding: 28px; }
+  .quote blockquote { font-size: 19px; }
+  .footer .inner { grid-template-columns: auto auto; justify-content: space-between; gap: 32px; }
+}
+
+/* ── From 1024 px: laptops ────────────────────────────────────────────── */
+@media (min-width: 1024px) {
+  .navRow { min-height: 74px; }
+  .logo img { height: 40px; }
+  .menuButton { display: none; }
+
+  .menu {
+    position: static;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 28px;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+  }
+
+  .menuLink {
+    min-height: 44px;
+    border: 0;
+    font-size: 14px;
+  }
+
+  .menuCta {
+    min-height: 42px;
+    margin: 0;
+    padding: 6px 22px;
+    font-size: 14px;
+  }
+
+  .hero {
+    min-height: calc(100vh - 74px);
+    background-position: center;
+  }
+
+  /* The photo's dark left half carries the text; the laptop stays bright. */
+  .hero::before {
+    background: linear-gradient(90deg, rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0.4) 48%, transparent 72%);
+  }
+
+  .heroTitle { max-width: 560px; font-size: 46px; }
+  .heroText { max-width: 510px; }
+  .photoCard { min-height: 360px; padding: 22px; }
+  .more { grid-template-columns: repeat(3, 1fr); }
+  .split { grid-template-columns: 1fr 1fr; gap: 72px; }
+  .factBig { font-size: 34px; }
+}

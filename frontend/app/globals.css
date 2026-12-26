@@ -1505,6 +1505,70 @@ select.input:disabled {
   flex: 1 1 200px;
 }
 
+/* 26 Dec 2026 — dropdown filters above the Work Order list. One row on a
+   laptop; on a phone a "Filter" button opens them (rules further down). */
+.wo-filters {
+  margin-bottom: 18px;
+}
+
+.wo-filters-toggle {
+  display: none;
+}
+
+.wo-filters-panel {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.wo-filter {
+  display: block;
+  min-width: 0;
+}
+
+.wo-filter-label {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--steel);
+  margin-bottom: 4px;
+}
+
+.wo-filter-on {
+  border-color: var(--rust);
+  font-weight: 600;
+}
+
+.wo-filter-dates {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 190px));
+  gap: 10px;
+}
+
+.wo-filters-count {
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 10px;
+  background: var(--rust);
+  color: var(--paper-3);
+  font-size: 12px;
+  text-align: center;
+}
+
+.wo-filters-clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--rust);
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .jobs-cards {
   display: none;
   list-style: none;
@@ -1764,6 +1828,37 @@ select.input:disabled {
     max-width: none;
     margin-left: 0;
     flex-basis: 100%;
+  }
+
+  .wo-filters-toggle {
+    display: flex;
+    width: 100%;
+    min-height: 44px;
+    justify-content: center;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .wo-filters-panel {
+    display: none;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-top: 12px;
+  }
+
+  .wo-filters-panel--open {
+    display: grid;
+  }
+
+  .wo-filters-panel .input {
+    min-height: 44px;
+  }
+
+  .wo-filter-dates {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .wo-filters-clear {
+    min-height: 44px;
   }
 
   .jobs-table {

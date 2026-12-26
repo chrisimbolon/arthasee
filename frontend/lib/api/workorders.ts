@@ -422,12 +422,32 @@ export interface WorkOrderMasterListRow {
 // 15 Dec 2026 -- "ACTIVE" = Antrean + Dikerjakan + QC (GET /api/work-orders/?status=ACTIVE).
 export type WorkOrderListFilter = WorkOrderStatus | "ACTIVE";
 
+// 26 Dec 2026 -- mechanic/payment/date/brand/model (backend: list_filters.py).
+export interface WorkOrderListParams {
+  status?:    WorkOrderListFilter;
+  search?:    string;
+  mechanic?:  string;
+  payment?:   string;
+  date_from?: string;
+  date_to?:   string;
+  brand?:     string;
+  model?:     string;
+}
+
+// Only what this shop's own Work Orders contain.
+export interface WorkOrderFilterOptions {
+  mechanics: { id: string; name: string }[];
+  brands:    { code: string; label: string; models: string[] }[];
+}
+
 export const workOrderMasterListApi = {
-  async list(opts?: { status?: WorkOrderListFilter; search?: string }): Promise<WorkOrderMasterListRow[]> {
-    const { data } = await api.get("/api/work-orders/", {
-      params: { status: opts?.status, search: opts?.search || undefined },
-    });
+  async list(opts: WorkOrderListParams = {}): Promise<WorkOrderMasterListRow[]> {
+    const { data } = await api.get("/api/work-orders/", { params: { ...opts, search: opts.search || undefined } });
     return data.results;
+  },
+  async filterOptions(): Promise<WorkOrderFilterOptions> {
+    const { data } = await api.get("/api/work-orders/filter-options/");
+    return data;
   },
 };
 
