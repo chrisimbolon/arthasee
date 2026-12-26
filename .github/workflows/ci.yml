@@ -81,7 +81,7 @@ jobs:
         # is green). Raise MIN_TESTS as the suite grows; lowering it
         # should need a reason in the commit message.
         env:
-          MIN_TESTS: "1590"
+          MIN_TESTS: "1620"
         run: |
           set -o pipefail
           python manage.py test --noinput --verbosity=2 2>&1 | tee test-output.txt
