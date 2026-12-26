@@ -12,6 +12,7 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.response import Response
 
+from .list_filters import apply_filters, filter_options
 from .models import (Mechanic, WorkOrder, WorkOrderJobLine,
                      WorkOrderMaterialLine, WorkOrderStage)
 from .pdf import build_job_ticket_pdf
@@ -88,6 +89,8 @@ class WorkOrderListView(TenantScopedAPIView):
 class WorkOrderMasterListView(TenantScopedAPIView):
     """
     GET /api/work-orders/?status=&search=
+        &mechanic=&payment=&date_from=&date_to=&brand=&model=  (26 Dec 2026,
+        see list_filters.py)
 
     16 Sep 2026 — real, previously-missing global work order master
     list ("Pekerjaan Aktif" broadened into a full historical+active
@@ -155,6 +158,11 @@ class WorkOrderMasterListView(TenantScopedAPIView):
                 | Q(number__icontains=search)
             )
 
+        try:
+            orders = apply_filters(orders, request.query_params)
+        except ValueError as e:
+            return Response({"success": False, "message": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
         orders = orders.order_by("-created_at")
 
         results = [self._serialize(wo) for wo in orders]
@@ -182,6 +190,19 @@ class WorkOrderMasterListView(TenantScopedAPIView):
             # Annotated by get(); 0 for a WO serialized on its own.
             "photo_count": getattr(wo, "photo_count", 0),
         }
+
+
+class WorkOrderFilterOptionsView(TenantScopedAPIView):
+    """
+    GET /api/work-orders/filter-options/ — the mechanics, brands and models
+    found on this shop's Work Orders, for the dropdowns on the list
+    (26 Dec 2026).
+    """
+    model = WorkOrder
+
+    def get(self, request):
+        return Response({"success": True, **filter_options(self.get_queryset())})
+
 
 class WorkOrderDetailView(TenantScopedAPIView):
     """

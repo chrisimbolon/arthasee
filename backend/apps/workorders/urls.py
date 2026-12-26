@@ -15,7 +15,8 @@ from .photo_views import (MechanicPhotoDeleteView, MechanicWorkOrderPhotosView,
 from .views import (ActiveJobsView, DashboardSummaryView, MechanicDetailView,
                     MechanicListView, MechanicMonthlyProgressView,
                     WorkOrderCancelView, WorkOrderCloseView,
-                    WorkOrderDetailView, WorkOrderJobLineAssignStageView,
+                    WorkOrderDetailView, WorkOrderFilterOptionsView,
+                    WorkOrderJobLineAssignStageView,
                     WorkOrderJobLineDetailView, WorkOrderJobLineListView,
                     WorkOrderJobLineToggleView, WorkOrderJobTicketPdfView,
                     WorkOrderListView, WorkOrderMasterListView,
@@ -39,6 +40,7 @@ urlpatterns = [
     # format validation means "active" was never actually going to
     # match it by accident.
     path("work-orders/active/", ActiveJobsView.as_view(), name="work-order-active"),
+    path("work-orders/filter-options/", WorkOrderFilterOptionsView.as_view(), name="work-order-filter-options"),
 
     path("work-orders/<uuid:pk>/",         WorkOrderDetailView.as_view(),       name="work-order-detail"),
     path("work-orders/<uuid:pk>/status/",  WorkOrderStatusUpdateView.as_view(), name="work-order-status"),
