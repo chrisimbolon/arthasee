@@ -1078,13 +1078,14 @@ class JournalEntry(TenantScopedModel):
             raise ValueError("Alasan koreksi wajib diisi.")
         if created_by is None:
             raise ValueError("Koreksi periode tertutup harus memiliki pencatat (created_by) yang jelas.")
-        if original.reversed_by.exists():
-            raise ValueError(
-                f"Entri {original.entry_number} sudah pernah dibalik sebelumnya — "
-                f"tidak bisa dibalik dua kali."
-            )
 
         with transaction.atomic():
+            original.lock_row("status")  # two devices can't both reverse it
+            if original.reversed_by.exists():
+                raise ValueError(
+                    f"Entri {original.entry_number} sudah pernah dibalik sebelumnya — "
+                    f"tidak bisa dibalik dua kali."
+                )
             reversal = original.reverse(
                 posting_date=posting_date,
                 memo=f"Koreksi — pembalikan {original.entry_number}: {reason}",

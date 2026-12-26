@@ -86,7 +86,7 @@ import uuid
 from datetime import date, timedelta
 from decimal import Decimal
 
-from apps.core.models import TenantScopedModel
+from apps.core.models import TenantScopedModel, locks_row
 from apps.inventory.models import Part, PartUsage, StockAdjustment
 from django.db import models, transaction
 from django.utils import timezone
@@ -399,6 +399,7 @@ class WorkOrder(TenantScopedModel):
         elapsed_hours = (timezone.now() - self.work_started_at).total_seconds() / 3600
         return elapsed_hours >= DEFAULT_DURATION_ALERT_HOURS
 
+    @locks_row("status")
     def close(self, service_date=None, closed_by=None):
         """
         Freezes this WorkOrder into a real ServiceRecord. The entire
@@ -635,6 +636,7 @@ class WorkOrder(TenantScopedModel):
 
         return record
 
+    @locks_row("status")
     def cancel(self):
         """
         Reverses every real-time deduction this WorkOrder caused, via
@@ -1055,6 +1057,14 @@ class WorkOrderMaterialLine(TenantScopedModel):
     def _save_and_consume(self, *args, **kwargs):
         creating = self._state.adding
         if creating:
+            # 26 Dec 2026 — a part can't join a WO that is being closed: its
+            # cost would enter WIP after close() had added up what leaves it,
+            # and stay there.
+            wo_status = (
+                WorkOrder.objects.select_for_update().values_list("status", flat=True).get(pk=self.work_order_id)
+            )
+            if wo_status in ("DONE", "CANCELLED"):
+                raise ValueError("Work order ini sudah selesai atau dibatalkan.")
             from apps.accounting.models import AccountingPeriod
             AccountingPeriod.assert_open_for_posting(self._resolve_organization(), date.today())
         if creating and not self.unit_price_at_time:

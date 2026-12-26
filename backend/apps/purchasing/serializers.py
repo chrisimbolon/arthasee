@@ -221,12 +221,16 @@ class SupplierInvoiceSerializer(serializers.ModelSerializer):
     # SerializerMethodField (reserved for cases needing real custom
     # traversal logic, which this doesn't).
     is_overdue = serializers.BooleanField(read_only=True)
+    # 26 Dec 2026 — goods returned after the invoice, and what is left to pay.
+    returned_value = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)
+    balance_due    = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)
 
     class Meta:
         model  = SupplierInvoice
         fields = [
             "id", "number", "sequence_number", "supplier", "supplier_name",
             "supplier_invoice_number", "goods_received_notes", "amount",
+            "returned_value", "balance_due",
             # attachment: Made's own confirmed 25 Aug request — real
             # file so the physical supplier invoice isn't lost. Read-
             # only HERE (output) — the actual write path is a

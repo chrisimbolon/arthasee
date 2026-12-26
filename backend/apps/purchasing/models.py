@@ -18,7 +18,7 @@ from datetime import date
 from decimal import Decimal
 
 from apps.accounting.periods import assert_not_future, safe_local_date
-from apps.core.models import TenantScopedModel
+from apps.core.models import TenantScopedModel, locks_row
 from django.db import models, transaction
 from django.utils import timezone
 
@@ -173,6 +173,7 @@ class PurchaseOrder(TenantScopedModel):
                 )
         return po
 
+    @locks_row("status")
     def cancel(self):
         """
         Only DRAFT or ORDERED (zero real receipts) can be cancelled
@@ -241,13 +242,15 @@ class PurchaseOrderLineItem(TenantScopedModel):
         the GRN. Can never drop below what's already been physically
         received — history that already happened doesn't move.
         """
-        if new_quantity < self.quantity_received:
-            raise ValueError(
-                f"Tidak bisa mengubah jumlah pesanan '{self.part.name}' menjadi {new_quantity} "
-                f"— sudah diterima {self.quantity_received}."
-            )
-        self.quantity_ordered = new_quantity
-        self.save(update_fields=["quantity_ordered"])
+        with transaction.atomic():
+            self.purchase_order.lock_row("status")  # not while a delivery is being recorded
+            if new_quantity < self.quantity_received:
+                raise ValueError(
+                    f"Tidak bisa mengubah jumlah pesanan '{self.part.name}' menjadi {new_quantity} "
+                    f"— sudah diterima {self.quantity_received}."
+                )
+            self.quantity_ordered = new_quantity
+            self.save(update_fields=["quantity_ordered"])
 
 class GoodsReceivedNoteSequence(TenantScopedModel):
     """
@@ -385,15 +388,18 @@ class GoodsReceivedNote(TenantScopedModel):
         — PartUsageSerializer's own negative-stock warning,
         ManualJournalListCreateView's own control-account warning.
         """
-        if purchase_order.status not in (PurchaseOrder.Status.ORDERED, PurchaseOrder.Status.PARTIALLY_RECEIVED):
-            raise ValueError(
-                f"PO {purchase_order.number} berstatus '{purchase_order.get_status_display()}' "
-                f"— tidak bisa menerima barang untuk PO ini."
-            )
         if not lines:
             raise ValueError("Goods Received Note harus memiliki minimal satu item.")
 
         with transaction.atomic():
+            # 26 Dec 2026 — one delivery at a time per PO: a second device
+            # sees what the first one received, not the old remainder.
+            purchase_order.lock_row("status")
+            if purchase_order.status not in (PurchaseOrder.Status.ORDERED, PurchaseOrder.Status.PARTIALLY_RECEIVED):
+                raise ValueError(
+                    f"PO {purchase_order.number} berstatus '{purchase_order.get_status_display()}' "
+                    f"— tidak bisa menerima barang untuk PO ini."
+                )
             from apps.accounting.models import AccountingPeriod
             AccountingPeriod.assert_open_for_posting(organization, safe_local_date(received_at or timezone.now()))
             grn = cls.objects.create(
@@ -413,6 +419,7 @@ class GoodsReceivedNote(TenantScopedModel):
                     raise ValueError(
                         f"Item '{po_line.part.name}' bukan bagian dari PO {purchase_order.number}."
                     )
+                po_line.refresh_from_db(fields=["quantity_ordered"])  # may have been amended
                 if quantity > po_line.quantity_outstanding:
                     raise ValueError(
                         f"Jumlah diterima untuk '{po_line.part.name}' melebihi sisa PO "
@@ -670,6 +677,44 @@ class SupplierInvoice(TenantScopedModel):
             return False
         return self.due_date < date.today()
 
+    # What returned_value()/balance_due() read. Prefetch these when working
+    # on a list of invoices.
+    BALANCE_PREFETCH = (
+        "supplier_payments",
+        "goods_received_notes__purchase_returns__line_items__goods_received_note_line_item",
+    )
+
+    def returned_value(self, as_of=None) -> Decimal:
+        """
+        26 Dec 2026 — goods sent back after this invoice arrived: exactly the
+        returns that lowered Utang (2001) in the ledger. A return made BEFORE
+        the invoice lowered 2010 instead, and the supplier's own amount
+        already leaves it out, so it doesn't count here. `as_of` limits it to
+        returns up to that day.
+        """
+        total = Decimal("0")
+        for grn in self.goods_received_notes.all():
+            for ret in grn.purchase_returns.all():
+                if ret.return_classification != PurchaseReturn.ReturnClassification.AFTER_INVOICE_UNPAID:
+                    continue
+                if as_of is not None and safe_local_date(ret.return_date) > as_of:
+                    continue
+                total += ret.total_value.quantize(Decimal("0.01"))
+        return total
+
+    def balance_due(self, as_of=None) -> Decimal:
+        """
+        What the shop still owes on this invoice: amount - returns -
+        payments. The one definition used by the payment, the Utang report,
+        the Ringkasan card and the screens.
+        """
+        paid = sum(
+            (p.amount for p in self.supplier_payments.all()
+             if as_of is None or safe_local_date(p.paid_at) <= as_of),
+            Decimal("0"),
+        )
+        return self.amount - self.returned_value(as_of) - paid
+
     def save(self, *args, **kwargs):
         creating = self._state.adding
         if creating and not self.number:
@@ -695,6 +740,12 @@ class SupplierInvoice(TenantScopedModel):
         assert_not_future(invoice_date, "Tanggal Invoice")
 
         with transaction.atomic():
+            # Fixed order, so two invoices naming the same GRNs can't
+            # deadlock; the second one then sees them as already linked.
+            goods_received_notes = sorted(goods_received_notes or [], key=lambda g: str(g.pk))
+            for grn in goods_received_notes:
+                grn.lock_row("supplier_invoice_id")
+
             from apps.accounting.models import AccountingPeriod
             AccountingPeriod.assert_open_for_posting(organization, invoice_date)
             invoice = cls.objects.create(
@@ -702,7 +753,7 @@ class SupplierInvoice(TenantScopedModel):
                 invoice_date=invoice_date, supplier_invoice_number=supplier_invoice_number,
                 due_date=due_date, notes=notes, created_by=created_by,
             )
-            for grn in (goods_received_notes or []):
+            for grn in goods_received_notes:
                 if grn.supplier_invoice_id is not None:
                     raise ValueError(
                         f"GRN {grn.number} sudah terhubung dengan invoice lain."
@@ -844,19 +895,6 @@ class PurchaseReturn(TenantScopedModel):
         vendor credit) vary by supplier and need Made's own direct
         input before this can be scoped safely, not guessed at.
         """
-        invoice = goods_received_note.supplier_invoice
-        if invoice is None:
-            classification = cls.ReturnClassification.BEFORE_INVOICE
-            debit_account_code = "2010"
-        elif invoice.status == "UNPAID":
-            classification = cls.ReturnClassification.AFTER_INVOICE_UNPAID
-            debit_account_code = "2001"
-        else:
-            raise ValueError(
-                f"Invoice untuk GRN {goods_received_note.number} sudah dibayar ke supplier — "
-                f"retur untuk invoice yang sudah lunas belum didukung di versi ini."
-            )
-
         if not lines:
             raise ValueError("Retur Pembelian harus memiliki minimal satu item.")
 
@@ -865,6 +903,25 @@ class PurchaseReturn(TenantScopedModel):
         assert_not_future(returned_on, "Tanggal Retur")
 
         with transaction.atomic():
+            # 26 Dec 2026 — GRN, then its invoice: no other return, no
+            # invoice being linked and no payment can change the
+            # classification or the remainder while this return is recorded.
+            goods_received_note.lock_row("supplier_invoice_id")
+            invoice = goods_received_note.supplier_invoice
+            if invoice is not None:
+                invoice.lock_row("status", "amount")
+            if invoice is None:
+                classification = cls.ReturnClassification.BEFORE_INVOICE
+                debit_account_code = "2010"
+            elif invoice.status == "UNPAID":
+                classification = cls.ReturnClassification.AFTER_INVOICE_UNPAID
+                debit_account_code = "2001"
+            else:
+                raise ValueError(
+                    f"Invoice untuk GRN {goods_received_note.number} sudah dibayar ke supplier — "
+                    f"retur untuk invoice yang sudah lunas belum didukung di versi ini."
+                )
+
             from apps.accounting.models import AccountingPeriod
             AccountingPeriod.assert_open_for_posting(organization, returned_on)
             ret = cls.objects.create(
@@ -903,6 +960,20 @@ class PurchaseReturn(TenantScopedModel):
                 # discipline as GoodsReceivedNote.receive().
 
             total_value = sum((li.subtotal for li in line_items), Decimal("0"))
+
+            if invoice is not None:
+                remaining = invoice.balance_due()  # this return included
+                if remaining < Decimal("0"):
+                    # The supplier would owe US money: the same open question
+                    # as a return after payment (Case C, Roadmap #1).
+                    raise ValueError(
+                        f"Nilai retur melebihi sisa utang invoice {invoice.number} — "
+                        f"kelebihan yang harus dikembalikan supplier belum didukung di versi ini."
+                    )
+                if remaining == Decimal("0"):
+                    # Everything on it went back: nothing left to pay.
+                    invoice.status = "PAID"
+                    invoice.save(update_fields=["status"])
 
             from apps.core.events.bus import default_bus
             from apps.purchasing.events import PurchaseReturned

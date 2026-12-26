@@ -164,7 +164,7 @@ def reverse_for_refund_event(event) -> JournalEntry | None:
 
     return JournalEntry.post(
         organization=organization,
-        posting_date=safe_local_date(event.occurred_at),
+        posting_date=event.transaction_date or safe_local_date(event.occurred_at),
         source=JournalEntry.Source.DOMAIN_EVENT,
         event_type=event.event_type,
         reference_event_id=event.event_id,

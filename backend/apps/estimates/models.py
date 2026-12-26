@@ -39,7 +39,7 @@ Persetujuan Pelanggan -> Work Order. Confirmed with Chris/Made:
 """
 import uuid
 
-from apps.core.models import TenantScopedModel
+from apps.core.models import TenantScopedModel, locks_row
 from apps.inventory.models import Part
 from django.db import models, transaction
 
@@ -145,6 +145,7 @@ class Estimate(TenantScopedModel):
             self.number = str(self.sequence_number)
         super().save(*args, **kwargs)
 
+    @locks_row("status")
     def approve(self, approved_by=None):
         """
         Promotes this Estimate into a real WorkOrder. Every part-kind
@@ -227,6 +228,7 @@ class Estimate(TenantScopedModel):
 
         return work_order
 
+    @locks_row("status")
     def reject(self, reason="OTHER", notes=""):
         if self.status != "PENDING":
             raise ValueError("Hanya estimasi yang masih menunggu persetujuan yang bisa ditolak.")

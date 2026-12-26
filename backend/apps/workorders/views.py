@@ -206,10 +206,20 @@ class WorkOrderDetailView(TenantScopedAPIView):
                 status=status.HTTP_409_CONFLICT,
             )
         allowed = {k: v for k, v in request.data.items() if k in ("odometer_km_intake", "received_by", "notes", "assigned_to")}
-        serializer = WorkOrderSerializer(order, data=allowed, partial=True, context={"request": request})
-        if serializer.is_valid():
-            serializer.save()
-            return Response({"success": True, "work_order": WorkOrderSerializer(order).data})
+        with transaction.atomic():
+            # 26 Dec 2026 — save() writes the whole row, so it must start from
+            # the row as it is now: a WO closed on another device a moment
+            # ago would otherwise be written back to "in progress".
+            order.lock_row("status", "service_record_id", "work_started_at")
+            if order.status not in OPEN_STATUSES:
+                return Response(
+                    {"success": False, "message": "Work order ini sudah selesai atau dibatalkan — tidak bisa diubah."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            serializer = WorkOrderSerializer(order, data=allowed, partial=True, context={"request": request})
+            if serializer.is_valid():
+                serializer.save()
+                return Response({"success": True, "work_order": WorkOrderSerializer(order).data})
         return Response({"success": False, "errors": serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
 
 
@@ -288,6 +298,13 @@ class WorkOrderStatusUpdateView(TenantScopedAPIView):
                 {"success": False, "message": "Gunakan endpoint /close/ atau /cancel/ untuk status ini."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        with transaction.atomic():
+            # 26 Dec 2026 — a late tap on another device must not move a WO
+            # that was just closed or cancelled back into the pipeline.
+            order.lock_row("status", "work_started_at")
+            return self._move(order, new_status)
+
+    def _move(self, order, new_status):
         if order.status not in OPEN_STATUSES:
             return Response(
                 {"success": False, "message": "Work order ini sudah selesai atau dibatalkan."},
@@ -778,7 +795,11 @@ class WorkOrderMaterialLineListView(TenantScopedAPIView):
         payload["work_order"] = work_order_id
         serializer = WorkOrderMaterialLineSerializer(data=payload, context={"request": request})
         if serializer.is_valid():
-            line = serializer.save()
+            try:
+                line = serializer.save()
+            except ValueError as e:
+                # WO closed a moment ago, or this month's books are closed.
+                return Response({"success": False, "message": str(e)}, status=status.HTTP_409_CONFLICT)
             return Response(
                 {"success": True, "material_line": WorkOrderMaterialLineSerializer(line).data},
                 status=status.HTTP_201_CREATED,
@@ -833,6 +854,13 @@ class WorkOrderMaterialLineDetailView(TenantScopedAPIView):
         # written; shown to the user as a 409, same as the other WO checks.
         try:
             with transaction.atomic():
+                # 26 Dec 2026 — under the WO's lock: not while it is being
+                # closed, and never twice for the same line.
+                line.work_order.lock_row("status")
+                if line.work_order.status not in OPEN_STATUSES:
+                    raise ValueError("Work order ini sudah selesai atau dibatalkan — baris tidak bisa dihapus.")
+                if not WorkOrderMaterialLine.objects.filter(pk=line.pk).exists():
+                    raise ValueError("Baris ini sudah dihapus — muat ulang halaman.")
                 line.return_to_stock(
                     reason=reason,
                     notes=f"Baris material dihapus dari WO {line.work_order.number}",

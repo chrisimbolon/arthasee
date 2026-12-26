@@ -68,7 +68,7 @@ lives in apps/inventory/stock_alerts.py.
 import uuid
 from decimal import Decimal
 
-from apps.core.models import TenantScopedModel
+from apps.core.models import TenantScopedModel, locks_row
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from django.utils import timezone
@@ -639,6 +639,7 @@ class StockOpnameSession(TenantScopedModel):
             ])
         return session
 
+    @locks_row("status")
     def complete(self):
         """
         Computes variance per line, corrects Part.current_stock via a
@@ -845,10 +846,12 @@ class StockOpnameLineItem(TenantScopedModel):
         already COMPLETED, same "frozen once real" discipline as
         every other finalized document in this codebase.
         """
-        if self.session.status == StockOpnameSession.Status.COMPLETED:
-            raise ValueError("Sesi Stock Opname ini sudah diselesaikan — hasil hitung tidak bisa diubah.")
-        self.physical_count = physical_count
-        self.save(update_fields=["physical_count", "updated_at"])
+        with transaction.atomic():
+            self.session.lock_row("status")
+            if self.session.status == StockOpnameSession.Status.COMPLETED:
+                raise ValueError("Sesi Stock Opname ini sudah diselesaikan — hasil hitung tidak bisa diubah.")
+            self.physical_count = physical_count
+            self.save(update_fields=["physical_count", "updated_at"])
 
 
 # =============================================================================

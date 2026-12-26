@@ -654,7 +654,7 @@ def aging_ap(organization, *, as_of=None) -> dict:
         SupplierInvoice.objects
         .filter(organization=organization, invoice_date__lte=as_of)
         .select_related("supplier")
-        .prefetch_related("supplier_payments")
+        .prefetch_related(*SupplierInvoice.BALANCE_PREFETCH)
     )
 
     rows = []
@@ -662,11 +662,8 @@ def aging_ap(organization, *, as_of=None) -> dict:
     total_outstanding = Decimal("0")
 
     for invoice in invoices:
-        paid_as_of = sum(
-            (p.amount for p in invoice.supplier_payments.all() if safe_local_date(p.paid_at) <= as_of),
-            Decimal("0"),
-        )
-        balance_due_as_of = invoice.amount - paid_as_of
+        # 26 Dec 2026 — less returned goods too, as the ledger does.
+        balance_due_as_of = invoice.balance_due(as_of)
         if balance_due_as_of <= Decimal("0"):
             continue
 
@@ -835,17 +832,23 @@ def dashboard_financial_summary(organization, *, as_of=None) -> dict:
     ar_overdue_customers = sorted({row["customer_name"] for row in ar_overdue_rows})
 
     ap_week_cutoff = as_of + timedelta(days=7)
-    unpaid = SupplierInvoice.objects.filter(organization=organization, status="UNPAID").select_related("supplier")
+    unpaid = (
+        SupplierInvoice.objects.filter(organization=organization, status="UNPAID")
+        .select_related("supplier").prefetch_related(*SupplierInvoice.BALANCE_PREFETCH)
+    )
     ap_total_outstanding = Decimal("0")
     ap_due_soon_rows = []
     for invoice in unpaid:
-        ap_total_outstanding += invoice.amount
+        balance_due = invoice.balance_due()  # less returned goods, same as aging_ap()
+        if balance_due <= Decimal("0"):
+            continue
+        ap_total_outstanding += balance_due
         reference_date = invoice.due_date or invoice.invoice_date
         if reference_date <= ap_week_cutoff:
             ap_due_soon_rows.append({
                 "id": str(invoice.id), "number": invoice.number,
                 "supplier_name": invoice.supplier.name,
-                "amount": invoice.amount, "due_date": reference_date,
+                "amount": balance_due, "due_date": reference_date,
                 "source": "invoice",
             })
 

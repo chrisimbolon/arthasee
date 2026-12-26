@@ -19,7 +19,7 @@ from .test_core import _production_subscriptions
 # Things that can only ever happen "now": nobody picks a date for them, so
 # occurred_at IS the business date.
 HAPPENS_NOW = {
-    "PartConsumed", "InvoiceIssued", "InvoiceCancelled", "InvoiceRefunded", "StockOpnameCompleted",
+    "PartConsumed", "InvoiceIssued", "InvoiceCancelled", "StockOpnameCompleted",
 }
 
 

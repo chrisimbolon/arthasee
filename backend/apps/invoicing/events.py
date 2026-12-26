@@ -128,6 +128,9 @@ class InvoiceRefunded(DomainEvent):
     amount: Decimal
     method: str
     refunded_by: uuid.UUID | None = None
+    # 26 Dec 2026 — the day the money went back, frozen like every other
+    # chosen date (Principle #12). None only on rows stored before this.
+    transaction_date: date | None = None
     event_type: str = field(init=False, default="InvoiceRefunded", kw_only=True)
 
 

@@ -317,6 +317,20 @@ class InvoiceStatusUpdateView(TenantScopedAPIView):
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        # 26 Dec 2026 — only a draft can be issued. A cancelled invoice set
+        # back to ISSUED would be payable again with no revenue and no
+        # receivable in the ledger; a paid one would lose its status.
+        if new_status == "ISSUED" and old_status not in ("DRAFT", "ISSUED"):
+            return Response(
+                {
+                    "success": False,
+                    "message": (
+                        f"Invoice berstatus '{invoice.get_status_display()}' tidak bisa "
+                        f"diterbitkan lagi."
+                    ),
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
         if new_status == "CANCELLED" and invoice.payments.exists():
             return Response(
                 {

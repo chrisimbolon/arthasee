@@ -9,12 +9,38 @@ one abstract base every real model inherits from, one hook point for
 models that derive their org from a relation instead of expecting
 the caller to set it explicitly.
 """
+import functools
 import uuid
 from datetime import timedelta
 
 from django.core.serializers.json import DjangoJSONEncoder
-from django.db import models
+from django.db import models, transaction
 from django.utils import timezone
+
+
+def locks_row(*fields):
+    """
+    26 Dec 2026 — for a model method that may only ever happen once: approve,
+    close, cancel, complete. Runs the method in its own transaction with this
+    row locked and `fields` re-read, so its own "already done?" check sees
+    the truth. A second device waits, then gets that check's normal message.
+
+        @locks_row("status")
+        def approve(self, ...):
+            if self.status != "PENDING": raise ValueError(...)
+
+    Lock order, everywhere, so two actions never wait for each other: the
+    document first (goods received note, then its supplier invoice), then the
+    accounting period, then number sequences and parts.
+    """
+    def decorate(method):
+        @functools.wraps(method)
+        def wrapper(self, *args, **kwargs):
+            with transaction.atomic():
+                self.lock_row(*fields)
+                return method(self, *args, **kwargs)
+        return wrapper
+    return decorate
 
 
 class TenantScopedModel(models.Model):
@@ -40,6 +66,19 @@ class TenantScopedModel(models.Model):
 
     def _resolve_organization(self):
         return None
+
+    def lock_row(self, *fields):
+        """
+        Locks this row until the surrounding transaction ends and re-reads
+        `fields` onto this instance (a foreign key by its column name, e.g.
+        "supplier_invoice_id"). Must run inside transaction.atomic(). See
+        locks_row() above for the usual way to use it and the lock order.
+        """
+        fresh = type(self)._base_manager.select_for_update().values(*fields).get(pk=self.pk)
+        for name, value in fresh.items():
+            setattr(self, name, value)
+        # Lines loaded before the lock may be out of date: read them again.
+        self._prefetched_objects_cache = {}
 
     def save(self, *args, **kwargs):
         if self.organization_id is None:

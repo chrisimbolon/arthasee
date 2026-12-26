@@ -299,7 +299,9 @@ class SupplierInvoiceListCreateView(TenantScopedAPIView):
     model = SupplierInvoice
 
     def get(self, request):
-        invoices = self.get_queryset().select_related("supplier").prefetch_related("goods_received_notes")
+        invoices = self.get_queryset().select_related("supplier").prefetch_related(
+            *SupplierInvoice.BALANCE_PREFETCH,
+        )
         return Response({"success": True, "supplier_invoices": SupplierInvoiceSerializer(invoices, many=True).data})
 
     def post(self, request):

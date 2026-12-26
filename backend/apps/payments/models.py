@@ -350,24 +350,43 @@ class Refund(TenantScopedModel):
         status" symmetry as Payment.record()'s own transition to
         PAID, just inverted.
         """
-        if invoice.status != "PAID":
-            raise ValueError(
-                f"Tidak bisa memproses refund untuk invoice berstatus "
-                f"'{invoice.get_status_display()}' — invoice harus berstatus "
-                f"'Lunas' terlebih dahulu."
-            )
+        from apps.accounting.models import AccountingPeriod
+        from apps.accounting.periods import assert_not_future, safe_local_date
 
-        amount = invoice.total_paid
-        if amount <= Decimal("0"):
-            raise ValueError("Invoice ini tidak memiliki riwayat pembayaran untuk di-refund.")
+        refunded_at = refunded_at or timezone.now()
+        refunded_on = safe_local_date(refunded_at)
+        assert_not_future(refunded_on, "Tanggal Refund")
 
         with transaction.atomic():
+            # 26 Dec 2026 — same guards as Payment.record(): the row lock (two
+            # devices can't both refund) and the closed-month check.
+            invoice.lock_row("status")
+            if invoice.status != "PAID":
+                raise ValueError(
+                    f"Tidak bisa memproses refund untuk invoice berstatus "
+                    f"'{invoice.get_status_display()}' — invoice harus berstatus "
+                    f"'Lunas' terlebih dahulu."
+                )
+            if invoice.total_pph23_withheld > Decimal("0"):
+                # The cash that came in was less than the invoice, and the
+                # rest sits in 1205. How to undo that is a tax question
+                # (asked to Pak Holan, 26 Dec 2026); refused until answered,
+                # rather than paying out money that never came in.
+                raise ValueError(
+                    "Refund untuk invoice dengan potongan PPh 23 belum didukung — "
+                    "hubungi admin Arthasee."
+                )
+            amount = invoice.total_paid
+            if amount <= Decimal("0"):
+                raise ValueError("Invoice ini tidak memiliki riwayat pembayaran untuk di-refund.")
+            AccountingPeriod.assert_open_for_posting(invoice.organization, refunded_on)
+
             refund = cls.objects.create(
                 organization=invoice.organization,
                 invoice=invoice,
                 amount=amount,
                 method=method,
-                refunded_at=refunded_at or timezone.now(),
+                refunded_at=refunded_at,
                 reference=reference,
                 notes=notes,
                 refunded_by=refunded_by,
@@ -391,6 +410,7 @@ class Refund(TenantScopedModel):
                 # into the event payload. See
                 # InvoiceRefunded.refunded_by's own docstring.
                 refunded_by=refunded_by.id if refunded_by else None,
+                transaction_date=refunded_on,
             ))
 
         return refund
@@ -439,22 +459,29 @@ class SupplierPayment(TenantScopedModel):
     def record(cls, *, supplier_invoice, method="bank_transfer", paid_at=None, reference="", notes="", paid_by=None):
         """
         The one real entry point — never construct SupplierPayment
-        directly. Full-invoice-only: amount is always
-        supplier_invoice.amount, not an argument.
+        directly. Always settles the invoice: amount is not an argument.
+
+        26 Dec 2026 — it pays supplier_invoice.balance_due(), not its full
+        amount: goods returned after the invoice arrived already lowered
+        Utang in the ledger, so paying the full amount pushed 2001 negative
+        (Chris: pay only the remainder). The invoice row is locked, so two
+        devices can't both pay it.
 
         Sets SupplierInvoice.status to "PAID" the moment payment is
         recorded — same "one action does both the money and the
         status" symmetry as Payment.record()/Refund.record().
         """
-        if supplier_invoice.status != "UNPAID":
-            raise ValueError(
-                f"Invoice supplier ini berstatus '{supplier_invoice.get_status_display()}' — "
-                f"tidak bisa dibayar lagi."
-            )
-
-        amount = supplier_invoice.amount
-
         with transaction.atomic():
+            supplier_invoice.lock_row("status", "amount")
+            if supplier_invoice.status != "UNPAID":
+                raise ValueError(
+                    f"Invoice supplier ini berstatus '{supplier_invoice.get_status_display()}' — "
+                    f"tidak bisa dibayar lagi."
+                )
+            amount = supplier_invoice.balance_due()
+            if amount <= Decimal("0"):
+                raise ValueError("Tidak ada sisa utang di invoice supplier ini.")
+
             # 5 Sep 2026 — real fix: resolved ONCE, reused for the
             # period-open check, the real stored paid_at, AND the
             # event's own frozen transaction_date below — same value

@@ -100,8 +100,8 @@ class SupplierPaymentRecordSerializer(serializers.Serializer):
     """
     Write-only input for POST /api/supplier-invoices/<id>/pay/. No
     amount field — mirrors RefundRecordSerializer exactly:
-    SupplierPayment.record() always pays supplier_invoice.amount in
-    full (Sprint 3, Task 3.3's own scope — full-payment-only).
+    SupplierPayment.record() always pays supplier_invoice.balance_due() —
+    the amount less goods returned since (26 Dec 2026). No partial payment.
     """
     method    = serializers.ChoiceField(choices=Payment.METHOD_CHOICES, default="bank_transfer")
     reference = serializers.CharField(required=False, allow_blank=True, default="")

@@ -103,10 +103,19 @@ class EstimateDetailView(TenantScopedAPIView):
                 status=status.HTTP_409_CONFLICT,
             )
         allowed = {k: v for k, v in request.data.items() if k in ("diagnosis_notes", "odometer_km_intake")}
-        serializer = EstimateSerializer(estimate, data=allowed, partial=True, context={"request": request})
-        if serializer.is_valid():
-            serializer.save()
-            return Response({"success": True, "estimate": EstimateSerializer(estimate).data})
+        with transaction.atomic():
+            # 26 Dec 2026 — save() writes the whole row: an approval on another
+            # device a moment ago would otherwise be written back to PENDING.
+            estimate.lock_row("status", "work_order_id", "rejection_reason", "rejection_notes")
+            if estimate.status != OPEN_STATUS:
+                return Response(
+                    {"success": False, "message": "Estimasi ini sudah diputuskan — tidak bisa diubah."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            serializer = EstimateSerializer(estimate, data=allowed, partial=True, context={"request": request})
+            if serializer.is_valid():
+                serializer.save()
+                return Response({"success": True, "estimate": EstimateSerializer(estimate).data})
         return Response({"success": False, "errors": serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
 
 
@@ -177,7 +186,16 @@ class EstimateLineItemListView(TenantScopedAPIView):
         payload["estimate"] = estimate_id
         serializer = EstimateLineItemSerializer(data=payload, context={"request": request})
         if serializer.is_valid():
-            line = serializer.save()
+            with transaction.atomic():
+                # A line added while the estimate is being approved would be
+                # on the estimate but not on its Work Order.
+                estimate.lock_row("status")
+                if estimate.status != OPEN_STATUS:
+                    return Response(
+                        {"success": False, "message": "Estimasi ini sudah diputuskan."},
+                        status=status.HTTP_409_CONFLICT,
+                    )
+                line = serializer.save()
             return Response(
                 {"success": True, "line_item": EstimateLineItemSerializer(line).data},
                 status=status.HTTP_201_CREATED,
@@ -200,12 +218,14 @@ class EstimateLineItemDetailView(TenantScopedAPIView):
 
     def delete(self, request, pk):
         line = self.get_object(pk)
-        if line.estimate.status != OPEN_STATUS:
-            return Response(
-                {"success": False, "message": "Estimasi ini sudah diputuskan — baris tidak bisa dihapus."},
-                status=status.HTTP_409_CONFLICT,
-            )
-        line.delete()
+        with transaction.atomic():
+            line.estimate.lock_row("status")
+            if line.estimate.status != OPEN_STATUS:
+                return Response(
+                    {"success": False, "message": "Estimasi ini sudah diputuskan — baris tidak bisa dihapus."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            line.delete()
         return Response({"success": True, "message": "Baris dihapus."})
 
 

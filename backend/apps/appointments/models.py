@@ -19,7 +19,7 @@ it's rejected outright. NO_SHOW is deferred to v2.
 """
 import uuid
 
-from apps.core.models import TenantScopedModel
+from apps.core.models import TenantScopedModel, locks_row
 from apps.workorders.models import WorkOrder
 from django.db import models, transaction
 
@@ -151,6 +151,7 @@ class Appointment(TenantScopedModel):
                 requested_date=requested_date, notes=notes, status="CONFIRMED",
             )
 
+    @locks_row("status")
     def cancel(self):
         """
         Immediately frees the slot for someone else — the capacity
@@ -162,6 +163,7 @@ class Appointment(TenantScopedModel):
         self.status = "CANCELLED"
         self.save(update_fields=["status", "updated_at"])
 
+    @locks_row("status")
     def convert_to_work_order(self, *, received_by=""):
         """
         The real moment a booking becomes a real, physical visit.
