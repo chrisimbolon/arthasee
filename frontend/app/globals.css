@@ -122,6 +122,12 @@ textarea {
   font-size: 14px;
   border-radius: 5px;
   border: 1.5px solid var(--ink);
+  /* 27 Dec 2026 — icon and text on one line, as .btn-rust does. Tailwind
+     makes every svg a block, so without this the icon sat above the text. */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
   transition: background 0.15s ease;
 }
 

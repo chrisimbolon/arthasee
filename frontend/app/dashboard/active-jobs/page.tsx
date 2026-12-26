@@ -172,7 +172,7 @@ function ActiveJobsContent() {
     <div>
       <div style={{ marginBottom: 24 }}>
         <h1 className="display jobs-title" style={{ fontSize: 30, marginBottom: 4, textTransform: "none" }}>
-          {forPhoto ? "Foto ke Work Order" : "Pekerjaan Aktif"}
+          {forPhoto ? "Foto ke Work Order" : "Daftar Work Order"}
         </h1>
         <p style={{ color: "var(--steel)", fontSize: 14 }}>
           {forPhoto
