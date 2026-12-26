@@ -960,7 +960,7 @@ class StockOpnameSessionTests(InventoryAPITestBase):
         from apps.accounting.models import AccountingPeriod
         from apps.inventory.models import StockOpnameSession
 
-        today = timezone.now().date()
+        today = timezone.localdate()  # the shop's day, not the UTC one
         period = AccountingPeriod.objects.get(
             organization=self.org, year=today.year, month=today.month,
         )

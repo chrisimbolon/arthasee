@@ -11,6 +11,7 @@ from decimal import Decimal
 from unittest.mock import patch
 
 from apps.accounting.models import Account, OpeningBalanceSession
+from apps.accounting.tests.period_helpers import seed_year
 from apps.authentication.models import CustomUser
 from apps.inventory.models import Part, StockAdjustment
 from apps.organizations.models import Organization, OrganizationMembership
@@ -34,6 +35,8 @@ class PurchasingModelTestBase(TestCase):
         # apps.payments.tests.test_payments.PaymentsAPITestBase's own setUp for the
         # exact same reasoning, first surfaced there.
         call_command("seed_coa", organization=str(self.org.id), verbosity=0)
+        # Fixed 2026 dates below: seed_coa alone covers the current year only.
+        seed_year(self.org, 2026)
         self.owner = CustomUser.objects.create_user(
             email="owner.purchasing@test.id", password="pass12345!",
             full_name="Made Owner", role=CustomUser.Role.OWNER,
@@ -386,6 +389,7 @@ class SupplierInvoiceTests(PurchasingModelTestBase):
         # Same real requirement as the GRN fix above — SupplierInvoice.
         # record() now hard-checks the period too.
         call_command("seed_coa", organization=str(other_org.id), verbosity=0)
+        seed_year(other_org, 2026)
         other_supplier = Supplier.objects.create(organization=other_org, name="Supplier Lain")
         SupplierInvoice.record(
             organization=self.org, supplier=self.supplier,
@@ -651,6 +655,8 @@ class PurchasingAPITestBase(APITestCase):
     def setUp(self):
         self.org = Organization.objects.create(name="Arya Motor", invoice_code="AM")
         call_command("seed_coa", organization=str(self.org.id), verbosity=0)
+        # Fixed 2026 dates below: seed_coa alone covers the current year only.
+        seed_year(self.org, 2026)
         self.owner = CustomUser.objects.create_user(
             email="owner.purchasing.api@test.id", password="pass12345!",
             full_name="Made Owner", role=CustomUser.Role.OWNER,
@@ -1621,6 +1627,7 @@ class SupplierInvoiceAttachmentAPITests(PurchasingAPITestBase):
         # directly at the model layer to set up this test's own
         # other_invoice fixture.
         call_command("seed_coa", organization=str(other_org.id), verbosity=0)
+        seed_year(other_org, 2026)
         other_supplier = Supplier.objects.create(organization=other_org, name="Supplier Lain")
         other_invoice = SupplierInvoice.record(
             organization=other_org, supplier=other_supplier,

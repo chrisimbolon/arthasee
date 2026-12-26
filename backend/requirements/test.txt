@@ -1,0 +1,4 @@
+# Only for running the test suite on another calendar date
+# (backend/run_suite_at.py). Never installed in the production image.
+-r base.txt
+time-machine==3.6.0

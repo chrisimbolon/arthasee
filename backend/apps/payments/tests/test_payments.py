@@ -32,6 +32,8 @@ from decimal import Decimal
 
 from apps.accounting import cancellations
 from apps.accounting.models import Account, JournalEntry, OpeningBalanceSession
+from apps.accounting.tests.period_helpers import (seed_periods_covering,
+                                                  seed_year)
 from apps.authentication.models import CustomUser
 from apps.core.models import Outbox
 from apps.invoicing.events import InvoiceRefunded
@@ -726,7 +728,7 @@ class PaymentPeriodLockTests(PaymentsAPITestBase):
     def test_payment_blocked_when_current_period_is_closed(self):
         from apps.accounting.models import AccountingPeriod
 
-        today = timezone.now().date()
+        today = timezone.localdate()  # the shop's day, not the UTC one
         period = AccountingPeriod.objects.get(
             organization=self.org, year=today.year, month=today.month,
         )
@@ -957,6 +959,8 @@ class SupplierPaymentMadeEventTests(TestCase):
     def setUp(self):
         self.org = Organization.objects.create(name="Arya Motor", invoice_code="AM")
         call_command("seed_coa", organization=str(self.org.id), verbosity=0)
+        # Fixed 2026 dates below: seed_coa alone covers the current year only.
+        seed_year(self.org, 2026)
         self.supplier = Supplier.objects.create(organization=self.org, name="PT Sparepart Jaya")
         with self.captureOnCommitCallbacks(execute=True):
             self.invoice = SupplierInvoice.record(
@@ -988,6 +992,10 @@ class OperatingExpenseTests(TestCase):
     def setUp(self):
         self.org = Organization.objects.create(name="Arya Motor", invoice_code="AM")
         call_command("seed_coa", organization=str(self.org.id), verbosity=0)
+        # Fixed 2026 dates below, plus "yesterday", which on 1 January is last
+        # year. seed_coa alone covers the current year only.
+        seed_year(self.org, 2026)
+        seed_periods_covering(self.org, date.today() - timedelta(days=2))
         self.mechanic = Mechanic.objects.create(organization=self.org, name="Yoga")
 
     def test_record_creates_sequential_number(self):
@@ -1134,6 +1142,8 @@ class InternalCashMutationTests(TestCase):
     def setUp(self):
         self.org = Organization.objects.create(name="Arya Motor", invoice_code="AM")
         call_command("seed_coa", organization=str(self.org.id), verbosity=0)
+        # Fixed 2026 dates below: seed_coa alone covers the current year only.
+        seed_year(self.org, 2026)
 
     def test_record_creates_sequential_number(self):
         with self.captureOnCommitCallbacks(execute=True):
@@ -1407,6 +1417,10 @@ class TaxRemittanceTests(TestCase):
     def setUp(self):
         self.org = Organization.objects.create(name="Arya Motor", invoice_code="AM")
         call_command("seed_coa", organization=str(self.org.id), verbosity=0)
+        # Fixed 2026 dates below, plus "yesterday", which on 1 January is last
+        # year. seed_coa alone covers the current year only.
+        seed_year(self.org, 2026)
+        seed_periods_covering(self.org, date.today() - timedelta(days=2))
 
     def test_record_creates_sequential_number(self):
         with self.captureOnCommitCallbacks(execute=True):

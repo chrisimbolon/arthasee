@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
+from apps.accounting.tests.period_helpers import seed_year
 from apps.authentication.models import CustomUser
 from apps.invoicing.models import Invoice, InvoiceLineItem
 from apps.organizations.models import Organization, OrganizationMembership
@@ -371,6 +372,8 @@ class ServiceRecordWorkOrderLinkTests(ServiceAPITestBase):
 
     def setUp(self):
         super().setUp()
+        # Two tests close a WO on a fixed 2026 date.
+        seed_year(self.org, 2026)
         self.vehicle = Vehicle.objects.create(
             organization=self.org, customer=self.customer,
             plate_number="BP 5001 WO", manufacture_year=2020,

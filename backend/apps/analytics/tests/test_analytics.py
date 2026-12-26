@@ -5,6 +5,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from apps.accounting.models import Account, JournalEntry
+from apps.accounting.tests.period_helpers import seed_periods_covering
 from apps.authentication.models import CustomUser
 from apps.organizations.models import Organization, OrganizationMembership
 from apps.service.models import Customer, ServiceRecord, Vehicle
@@ -133,6 +134,12 @@ class RevenueTrendTests(GrowthAnalyticsTestBase):
     (see apps.accounting.tests.test_accounting's own module docstring for the full
     reasoning behind this fix shape).
     """
+
+    def setUp(self):
+        super().setUp()
+        # These tests post up to two months back, which in January and
+        # February is last year.
+        seed_periods_covering(self.org, _shift_month(date.today(), -2))
 
     def test_buckets_by_month_and_zero_fills_quiet_months(self):
         revenue = Account.objects.get(organization=self.org, code="4001")

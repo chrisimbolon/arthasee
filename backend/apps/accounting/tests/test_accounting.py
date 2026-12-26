@@ -77,6 +77,7 @@ from ..models import (Account, AccountingPeriod, Asset, BankStatementLine,
                      OpeningBalanceOtherLine, OpeningBalancePartLine,
                      OpeningBalancePayable, OpeningBalanceReceivable,
                      OpeningBalanceSession, ReconciliationMatch)
+from .period_helpers import seed_periods_covering, seed_year
 
 
 def _seed_all_months(org, year):
@@ -90,9 +91,8 @@ def _seed_all_months(org, year):
     single old yearly period used to cover for free. Idempotent —
     ensure_period_for_org() itself already is.
     """
-    from apps.accounting.periods import ensure_period_for_org
-    for month in range(1, 13):
-        ensure_period_for_org(org, year, month)
+    # 26 Dec 2026 -- shared with the other apps' tests: period_helpers.py.
+    seed_year(org, year)
 
 
 class SeedCoaTests(TestCase):
@@ -153,6 +153,8 @@ class JournalEntryPostTests(TestCase):
     def setUp(self):
         self.org = Organization.objects.create(name="Arya Motor", invoice_code="AM")
         call_command("seed_coa", organization=str(self.org.id), verbosity=0)
+        # Fixed 2026 dates below: seed_coa alone covers the current year only.
+        seed_year(self.org, 2026)
         self.wip = Account.objects.get(organization=self.org, code="1302")
         self.inventory = Account.objects.get(organization=self.org, code="1301")
         self.ar = Account.objects.get(organization=self.org, code="1201")
@@ -259,6 +261,7 @@ class JournalEntryPostTests(TestCase):
         get entry_number 000001, not a collision."""
         other_org = Organization.objects.create(name="Bengkel Lain Accounting Numbering")
         call_command("seed_coa", organization=str(other_org.id), verbosity=0)
+        seed_year(other_org, 2026)
         other_wip = Account.objects.get(organization=other_org, code="1302")
         other_inv = Account.objects.get(organization=other_org, code="1301")
 
@@ -892,10 +895,9 @@ class AgingAPReportTests(TestCase):
         self.org = Organization.objects.create(name="Arya Motor", invoice_code="AM")
         call_command("seed_coa", organization=str(self.org.id), verbosity=0)
         # This class's own tests use date.today() - timedelta(days=N)
-        # for N up to 70 — can reach back into a prior real month
-        # depending on when the suite runs. Seeding the whole current
-        # real year covers this safely.
-        _seed_all_months(self.org, date.today().year)
+        # for N up to 70 — until mid-March that reaches back into last
+        # year, which seed_coa does not cover.
+        seed_periods_covering(self.org, date.today() - timedelta(days=70))
         self.supplier = Supplier.objects.create(organization=self.org, name="PT Sparepart Jaya")
 
     def test_aging_ap_buckets_by_due_date(self):
@@ -1099,6 +1101,9 @@ class DashboardFinancialSummaryTests(TestCase):
     def setUp(self):
         self.org = Organization.objects.create(name="Arya Motor", invoice_code="AM")
         call_command("seed_coa", organization=str(self.org.id), verbosity=0)
+        # Invoices below are dated up to 10 days ago, which in early January
+        # is last year.
+        seed_periods_covering(self.org, date.today() - timedelta(days=10))
         self.supplier = Supplier.objects.create(organization=self.org, name="PT Sparepart Jaya")
 
     def test_far_future_invoice_excluded_from_due_soon(self):
@@ -2128,6 +2133,8 @@ class DailyCashActivityReportTests(TestCase):
     def setUp(self):
         self.org = Organization.objects.create(name="Arya Motor", invoice_code="AM")
         call_command("seed_coa", organization=str(self.org.id), verbosity=0)
+        # Fixed 2026 dates below: seed_coa alone covers the current year only.
+        seed_year(self.org, 2026)
         self.cash = Account.objects.get(organization=self.org, code="1001")
         self.bank = Account.objects.get(organization=self.org, code="1101")
         self.ar   = Account.objects.get(organization=self.org, code="1201")
