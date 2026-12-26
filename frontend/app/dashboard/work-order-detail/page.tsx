@@ -1261,7 +1261,7 @@ function WorkOrderDetailContent() {
                 backdating a visit that happened days ago, not just
                 logging one that just finished. */}
             <input
-              id="wod-close-date" className="input" type="date"
+              id="wod-close-date" className="input" type="date" max={todayISO()}
               value={closeDate} onChange={(e) => setCloseDate(e.target.value)}
             />
           </div>

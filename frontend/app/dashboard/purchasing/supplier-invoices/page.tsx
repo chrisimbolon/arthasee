@@ -72,8 +72,11 @@ function CreateInvoiceModal({
       });
       onCreated(invoice);
       onClose();
-    } catch {
-      setError("Gagal menyimpan invoice supplier.");
+    } catch (err) {
+      // The server's own reason (closed month, date in the future, GRN
+      // already billed), not a generic line.
+      const message = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      setError(message || "Gagal menyimpan invoice supplier.");
     } finally {
       setSaving(false);
     }
@@ -127,7 +130,7 @@ function CreateInvoiceModal({
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 14 }}>
             <div>
               <label className="label">Tanggal Invoice</label>
-              <input className="input" type="date" required value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} />
+              <input className="input" type="date" required max={todayISO()} value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} />
             </div>
             <div>
               <label className="label">Jatuh Tempo <span style={{ textTransform: "none", fontWeight: 400 }}>(opsional)</span></label>

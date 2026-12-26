@@ -13,6 +13,7 @@ import {
   ProfitLossResponse, ProfitLossTrendResponse, ReportDelta, ReportLine, TrialBalanceResponse,
 } from "@/lib/api/accounting";
 import { todayISO } from "@/lib/format";
+import { closeBlockedReason, defaultPeriod } from "@/lib/periodClosing";
 import { Loader2, Lock, TriangleAlert, Unlock } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { ChangeEvent, useEffect, useState } from "react";
@@ -826,12 +827,11 @@ function PeriodControlPanel() {
     accountingApi.periods().then((res) => {
       setPeriods(res);
       setLoading(false);
-      // Default selection: the most recent still-open period —
-      // the one Made most likely actually wants to review/close
-      // right now, not whatever happens to sort first.
+      // 26 Dec 2026 — the OLDEST month that can be closed. It used to be
+      // the newest open one, which is a month in the future: periods are
+      // created up to 60 days ahead.
       if (res && res.length > 0 && !selectedId) {
-        const firstOpen = res.find((p) => !p.is_closed);
-        setSelectedId((firstOpen ?? res[0]).id);
+        setSelectedId(defaultPeriod(res, todayISO())?.id ?? null);
       }
     });
   };
@@ -842,6 +842,7 @@ function PeriodControlPanel() {
   if (!periods || periods.length === 0) return <EmptyState />;
 
   const selected = periods.find((p) => p.id === selectedId) ?? periods[0];
+  const closeBlocked = closeBlockedReason(selected, todayISO());
 
   return (
     <div>
@@ -896,11 +897,15 @@ function PeriodControlPanel() {
                 Input Jurnal Penyesuaian
               </button>
               <button
-                onClick={() => setClosingPeriod(selected)}
-                style={{ display: "flex", alignItems: "center", gap: 6, background: "var(--danger)", color: "#fff", border: "none", borderRadius: 6, padding: "10px 16px", fontWeight: 600, cursor: "pointer" }}
+                onClick={() => setClosingPeriod(selected)} disabled={closeBlocked !== null}
+                style={{ display: "flex", alignItems: "center", gap: 6, background: "var(--danger)", color: "#fff", border: "none", borderRadius: 6, padding: "10px 16px", fontWeight: 600, cursor: closeBlocked ? "not-allowed" : "pointer", opacity: closeBlocked ? 0.45 : 1 }}
               >
                 <Lock size={14} /> Tutup Periode
               </button>
+              {/* Written out, not a tooltip: touch screens show none. */}
+              {closeBlocked && (
+                <p style={{ flexBasis: "100%", margin: 0, fontSize: 13, color: "var(--steel)" }}>{closeBlocked}</p>
+              )}
             </div>
           )}
 
