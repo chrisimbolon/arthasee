@@ -38,6 +38,7 @@ Persetujuan Pelanggan -> Work Order. Confirmed with Chris/Made:
     invoice-creation time, not enforce it.
 """
 import uuid
+from decimal import Decimal
 
 from apps.core.models import TenantScopedModel, locks_row
 from apps.inventory.models import Part
@@ -119,6 +120,14 @@ class Estimate(TenantScopedModel):
         related_name="estimate", verbose_name="Work Order",
     )
 
+    # 27 Dec 2026 — Golongan Harga: the customer's price group when this
+    # estimate was made. None = Reguler. Everything on this job is priced in
+    # it; only refresh_prices() changes it, and only while PENDING.
+    price_group = models.ForeignKey(
+        "service.PriceGroup", on_delete=models.PROTECT, null=True, blank=True,
+        editable=False, related_name="estimates", verbose_name="Golongan Harga",
+    )
+
     created_by = models.ForeignKey(
         "authentication.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
     )
@@ -143,7 +152,57 @@ class Estimate(TenantScopedModel):
             org = self._resolve_organization()
             self.sequence_number = EstimateSequence.next_number(org)
             self.number = str(self.sequence_number)
+        if creating and self.price_group_id is None:
+            from apps.service.pricing import effective_group
+            self.price_group = effective_group(self.vehicle.customer)
         super().save(*args, **kwargs)
+
+    # ── 27 Dec 2026 — the customer's price group changed ────────────────
+    def current_price_group(self):
+        from apps.service.pricing import effective_group
+        return effective_group(self.vehicle.customer)
+
+    def price_group_changed(self):
+        current = self.current_price_group()
+        return self.status == "PENDING" and self.price_group_id != (current.pk if current else None)
+
+    def _repriced(self, group):
+        """
+        [(line, new unit price, list price, Reguler price)] for every line that
+        has a list price. A price somebody typed by hand stays as it is: that
+        is a line whose price is not the list price it was made with.
+        """
+        from apps.service.pricing import quote
+        result = []
+        for line in self.line_items.select_related("part", "service_item").prefetch_related(
+            "part__group_prices", "service_item__class_prices",
+        ):
+            listed, regular = quote(
+                vehicle=self.vehicle, group=group, part=line.part, service_item=line.service_item,
+            )
+            if listed is None:
+                continue
+            # Lines from before this existed have no list_price: they were Reguler.
+            made_with = regular if line.list_price is None else line.list_price
+            result.append((line, listed if line.unit_price == made_with else line.unit_price, listed, regular))
+        return result
+
+    def total_after_refresh(self):
+        """What the total becomes if refresh_prices() is used now."""
+        new = {line.pk: price for line, price, _, _ in self._repriced(self.current_price_group())}
+        return sum((li.quantity * new.get(li.pk, li.unit_price) for li in self.line_items.all()), Decimal("0"))
+
+    @locks_row("status", "price_group_id")
+    def refresh_prices(self):
+        """"Perbarui harga": take over the customer's current price group."""
+        if self.status != "PENDING":
+            raise ValueError("Estimasi ini sudah diputuskan — harganya tidak bisa diubah.")
+        group = self.current_price_group()
+        for line, price, listed, regular in self._repriced(group):
+            line.unit_price, line.list_price, line.regular_price = price, listed, regular
+            line.save(update_fields=["unit_price", "list_price", "regular_price"])
+        self.price_group = group
+        self.save(update_fields=["price_group", "updated_at"])
 
     @locks_row("status")
     def approve(self, approved_by=None):
@@ -272,6 +331,15 @@ class EstimateLineItem(TenantScopedModel):
         "service.ServiceItem", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="estimate_line_items", verbose_name="Jasa (Daftar Jasa)",
     )
+    # 27 Dec 2026 — the price list on the day this line was made: for the
+    # estimate's price group, and Reguler. Set by save(), never by a client.
+    # Null for jasa typed by hand and for lines older than this.
+    list_price = models.DecimalField(
+        max_digits=12, decimal_places=2, null=True, blank=True, editable=False, verbose_name="Harga Golongan",
+    )
+    regular_price = models.DecimalField(
+        max_digits=12, decimal_places=2, null=True, blank=True, editable=False, verbose_name="Harga Reguler",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -284,6 +352,19 @@ class EstimateLineItem(TenantScopedModel):
 
     def _resolve_organization(self):
         return self.estimate.organization
+
+    def quoted(self):
+        """(list price, Reguler price) today, in the estimate's price group."""
+        from apps.service.pricing import quote
+        return quote(
+            vehicle=self.estimate.vehicle, group=self.estimate.price_group,
+            part=self.part, service_item=self.service_item,
+        )
+
+    def save(self, *args, **kwargs):
+        if self._state.adding:
+            self.list_price, self.regular_price = self.quoted()
+        super().save(*args, **kwargs)
 
     @property
     def subtotal(self):

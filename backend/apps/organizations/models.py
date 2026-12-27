@@ -122,6 +122,11 @@ class Organization(models.Model):
         verbose_name="Batas Peringatan — Cepat Habis",
         help_text="Part bertingkat Cepat Habis muncul di Stok Perlu Diisi saat stok ≤ angka ini.",
     )
+    # 27 Dec 2026 — Pengaturan -> Golongan Harga: whether the Estimate page
+    # shows which price group is used. The printed estimate never does.
+    show_price_group = models.BooleanField(
+        default=True, verbose_name="Tampilkan Golongan di Estimasi",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

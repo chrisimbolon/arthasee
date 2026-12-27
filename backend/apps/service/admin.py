@@ -9,6 +9,8 @@ from .models import (Customer, CustomerFieldChange, ServiceItem,
 class CustomerAdmin(admin.ModelAdmin):
     list_display  = ("name", "phone", "stnk_name", "organization")
     search_fields = ("name", "phone", "stnk_name")
+    # Chosen in the app, where the shop, type and owner are checked (27 Dec 2026).
+    readonly_fields = ("price_group",)
 
 
 @admin.register(Vehicle)

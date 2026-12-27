@@ -89,6 +89,12 @@ class Customer(TenantScopedModel):
         max_length=20, choices=CUSTOMER_TYPE_CHOICES, default="INDIVIDUAL",
         verbose_name="Jenis Pelanggan",
     )
+    # 27 Dec 2026 — Golongan Harga. None = Reguler. Chosen by the owner only,
+    # and always one that belongs to customer_type (pricing.py).
+    price_group = models.ForeignKey(
+        "PriceGroup", on_delete=models.PROTECT, null=True, blank=True,
+        related_name="customers", verbose_name="Golongan Harga",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -115,6 +121,7 @@ class Customer(TenantScopedModel):
         "email":         "Email",
         "stnk_name":     "Nama di STNK",
         "customer_type": "Jenis Pelanggan",
+        "price_group":   "Golongan Harga",
     }
 
     def _display_value(self, field_name, value):
@@ -129,6 +136,8 @@ class Customer(TenantScopedModel):
         """
         if field_name == "customer_type":
             return dict(self.CUSTOMER_TYPE_CHOICES).get(value, value)
+        if field_name == "price_group":
+            return value.name if value else "Reguler"
         return value
 
     def apply_edit(self, *, changed_by=None, **fields):
@@ -176,6 +185,41 @@ class Customer(TenantScopedModel):
             # time.
             CustomerFieldChange.objects.bulk_create(changes)
         return self
+
+
+class PriceGroup(TenantScopedModel):
+    """
+    27 Dec 2026 — Pak Made: "Utk part dan tertentu ada 4 jenis harga: Polisi,
+    PT, regular, Teman." One special price group of a shop, named by the shop
+    itself. Reguler is the base price and has no row.
+
+    Written only by pricing.save_price_groups(); what it does to a price is
+    in pricing.py.
+    """
+    id   = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField(max_length=40, verbose_name="Nama Golongan")
+    customer_type = models.CharField(
+        max_length=20, choices=Customer.CUSTOMER_TYPE_CHOICES, verbose_name="Jenis Pelanggan",
+    )
+    labor_percent = models.SmallIntegerField(default=0, verbose_name="Penyesuaian Harga Jasa (%)")
+    is_active  = models.BooleanField(default=True, verbose_name="Aktif")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name        = "Golongan Harga"
+        verbose_name_plural  = "Golongan Harga"
+        ordering             = ["customer_type", "created_at"]
+        constraints = [
+            # Deferred: two groups can swap names in one save.
+            models.UniqueConstraint(
+                fields=["organization", "name"], name="pricegroup_unique_name_per_shop",
+                deferrable=models.Deferrable.DEFERRED,
+            ),
+        ]
+
+    def __str__(self):
+        return self.name
 
 
 class CustomerFieldChange(TenantScopedModel):

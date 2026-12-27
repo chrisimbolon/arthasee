@@ -372,6 +372,36 @@ class Part(TenantScopedModel):
         return self
 
 
+class PartGroupPrice(TenantScopedModel):
+    """
+    27 Dec 2026 — this part's own selling price for one price group. No row =
+    the part follows Reguler (Part.unit_price). Written only by
+    group_prices.set_group_prices(), which also records the change.
+    """
+    id   = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    part = models.ForeignKey(
+        Part, on_delete=models.CASCADE, related_name="group_prices", verbose_name="Part",
+    )
+    price_group = models.ForeignKey(
+        "service.PriceGroup", on_delete=models.PROTECT, related_name="part_prices",
+        verbose_name="Golongan Harga",
+    )
+    price = models.DecimalField(max_digits=12, decimal_places=2, verbose_name="Harga")
+
+    class Meta:
+        verbose_name        = "Harga Part per Golongan"
+        verbose_name_plural  = "Harga Part per Golongan"
+        constraints = [
+            models.UniqueConstraint(fields=["part", "price_group"], name="partgroupprice_one_per_group"),
+        ]
+
+    def __str__(self):
+        return f"{self.part.name} — {self.price_group.name}: {self.price}"
+
+    def _resolve_organization(self):
+        return self.part.organization
+
+
 class PartFieldChange(TenantScopedModel):
     """
     14 Sep 2026 — real, per-field audit trail for Part edits, same
@@ -461,7 +491,12 @@ class PartUsage(TenantScopedModel):
     def save(self, *args, **kwargs):
         creating = self._state.adding
         if creating and not self.unit_price_at_time:
-            self.unit_price_at_time = self.part.unit_price
+            # 27 Dec 2026 — the price of this job's price group.
+            from apps.service.pricing import job_group, part_price
+            record = self.service_record
+            self.unit_price_at_time = part_price(
+                self.part, job_group(record.vehicle, getattr(record, "work_order", None)),
+            )
         super().save(*args, **kwargs)
         if creating:
             # F() expression, not read-modify-write — avoids a race
