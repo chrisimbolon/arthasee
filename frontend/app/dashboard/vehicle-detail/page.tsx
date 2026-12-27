@@ -468,12 +468,16 @@ function formatChangedAt(iso: string): string {
   });
 }
 
-function VehicleHistorySection({ vehicleId }: { vehicleId: string }) {
+// 27 Dec 2026 — savedAt (vehicle.updated_at): read the list again after an edit.
+// It loaded once, so a change only showed after refreshing the page.
+function VehicleHistorySection({ vehicleId, savedAt }: { vehicleId: string; savedAt: string }) {
   const [changes, setChanges] = useState<VehicleFieldChange[] | null>(null);
 
   useEffect(() => {
-    vehiclesApi.history(vehicleId).then(setChanges);
-  }, [vehicleId]);
+    let live = true;
+    vehiclesApi.history(vehicleId).then((list) => { if (live) setChanges(list); });
+    return () => { live = false; };
+  }, [vehicleId, savedAt]);
 
   return (
     <div style={{ marginBottom: 24 }}>
@@ -1067,7 +1071,7 @@ function VehicleDetailContent() {
 
       <VehicleEditCard vehicle={vehicle} onSaved={load} />
 
-      <VehicleHistorySection vehicleId={vehicle.id} />
+      <VehicleHistorySection vehicleId={vehicle.id} savedAt={vehicle.updated_at} />
 
       <UnpaidJobsNotice vehicleId={vehicle.id} />
 

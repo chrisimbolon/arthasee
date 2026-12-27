@@ -164,12 +164,16 @@ function EditCustomerCard({ customer, onSaved }: { customer: Customer; onSaved: 
   );
 }
 
-function HistorySection({ customerId }: { customerId: string }) {
+// 27 Dec 2026 — savedAt (customer.updated_at): read the list again after an edit.
+// It loaded once, so a change only showed after refreshing the page.
+function HistorySection({ customerId, savedAt }: { customerId: string; savedAt: string }) {
   const [changes, setChanges] = useState<CustomerFieldChange[] | null>(null);
 
   useEffect(() => {
-    customersApi.history(customerId).then(setChanges);
-  }, [customerId]);
+    let live = true;
+    customersApi.history(customerId).then((list) => { if (live) setChanges(list); });
+    return () => { live = false; };
+  }, [customerId, savedAt]);
 
   return (
     <div>
@@ -261,7 +265,7 @@ function CustomerDetailContent() {
 
       <EditCustomerCard customer={customer} onSaved={load} />
 
-      <HistorySection customerId={customer.id} />
+      <HistorySection customerId={customer.id} savedAt={customer.updated_at} />
     </div>
   );
 }
