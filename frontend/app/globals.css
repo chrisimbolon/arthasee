@@ -131,9 +131,15 @@ textarea {
   transition: background 0.15s ease;
 }
 
-.btn-ghost:hover {
+.btn-ghost:hover:not(:disabled) {
   background: var(--ink);
   color: var(--paper);
+}
+
+/* 27 Dec 2026 — greyed out when it can't be used, as .btn-rust is. */
+.btn-ghost:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .input {
