@@ -11,6 +11,7 @@ from apps.organizations.models import Organization, OrganizationMembership
 from apps.service.models import Customer, Vehicle
 from apps.workorders.models import (Mechanic, WorkOrder, WorkOrderJobLine,
                                     WorkOrderMaterialLine)
+from apps.workorders.tests.billing_helpers import settle
 from django.core.management import call_command
 from django.utils import timezone
 from rest_framework import status
@@ -145,7 +146,7 @@ class EstimateVehicleLockGuardTests(EstimateAPITestBase):
         )
         done_wo.status = "QC"
         done_wo.save(update_fields=["status"])
-        done_wo.close(closed_by=self.owner)
+        settle(done_wo.close(closed_by=self.owner))
         resp = self.client.post(f"/api/vehicles/{self.vehicle.id}/estimates/", {}, format="json")
         self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
 
@@ -185,7 +186,7 @@ class EstimateVehicleLockGuardTests(EstimateAPITestBase):
         )
         work_order.status = "QC"
         work_order.save(update_fields=["status"])
-        work_order.close(closed_by=self.owner)
+        settle(work_order.close(closed_by=self.owner))
         resp = self.client.post(f"/api/vehicles/{self.vehicle.id}/estimates/", {}, format="json")
         self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
 

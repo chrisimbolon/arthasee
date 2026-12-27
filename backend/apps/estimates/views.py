@@ -44,6 +44,7 @@ class EstimateListView(TenantScopedAPIView):
         # established (see models.py) rather than introducing a new
         # module-level dependency between the two apps.
         from apps.workorders.models import WorkOrder
+        from apps.workorders.unpaid_jobs import UnpaidJobs, clear_for_new_job
         from apps.workorders.views import \
             OPEN_STATUSES as WORKORDER_OPEN_STATUSES
 
@@ -70,8 +71,20 @@ class EstimateListView(TenantScopedAPIView):
             # time, though the regression test still caught it once
             # (see EstimateRealTransactionTests) because this specific
             # wrap was still missing on first pass.
-            with transaction.atomic():
-                estimate = serializer.save(created_by=request.user)
+            try:
+                with transaction.atomic():
+                    # Pak Made, 27 Dec 2026: no new job while the last one is
+                    # not paid (unpaid_jobs.py).
+                    override = clear_for_new_job(
+                        serializer.validated_data["vehicle"], user=request.user,
+                        reason=request.data.get("unpaid_reason"),
+                    )
+                    estimate = serializer.save(created_by=request.user)
+                    if override is not None:
+                        override.estimate = estimate
+                        override.save()
+            except UnpaidJobs as e:
+                return e.response()
             return Response(
                 {"success": True, "estimate": EstimateSerializer(estimate).data},
                 status=status.HTTP_201_CREATED,
@@ -143,8 +156,20 @@ class EstimateApproveView(TenantScopedAPIView):
         blocked = readiness_block_response(estimate.organization)
         if blocked is not None:
             return blocked
+        from apps.workorders.unpaid_jobs import UnpaidJobs, clear_for_new_job
         try:
-            estimate.approve(approved_by=request.user)
+            with transaction.atomic():
+                if estimate.status == OPEN_STATUS:
+                    # Asked again here: an estimate can be older than the debt.
+                    override = clear_for_new_job(
+                        estimate.vehicle, user=request.user, estimate=estimate,
+                        reason=request.data.get("unpaid_reason"),
+                    )
+                    if override is not None:
+                        override.save()
+                estimate.approve(approved_by=request.user)
+        except UnpaidJobs as e:
+            return e.response()
         except ValueError as e:
             return Response({"success": False, "message": str(e)}, status=status.HTTP_409_CONFLICT)
         return Response({"success": True, "estimate": EstimateSerializer(estimate).data})
