@@ -60,9 +60,9 @@
 // =============================================================================
 import VehiclePhotoGallery from "@/components/photos/VehiclePhotoGallery";
 import { sheetErrorFrom } from "@/components/ui/Sheet";
-import { UnpaidJobsNotice, UnpaidJobsSheet } from "@/components/vehicles/UnpaidJobs";
+import { UnpaidJobsNotice, UnpaidJobsSheet, useUnpaidJobs } from "@/components/vehicles/UnpaidJobs";
 import { EstimateStatus, EstimateSummary, estimatesApi } from "@/lib/api/estimates";
-import { unpaidJobsFromError, UnpaidJobsReport } from "@/lib/api/unpaidJobs";
+import { newJobGate, unpaidJobsFromError, UnpaidJobsReport } from "@/lib/api/unpaidJobs";
 import { LaborLinePayload, invoicesApi } from "@/lib/api/invoicing";
 import { IncomingLetter, lettersApi } from "@/lib/api/letters";
 import { ServiceRecord, VEHICLE_CLASSES, Vehicle, VehicleEditPayload, VehicleFieldChange, isVehicleClass, vehiclesApi } from "@/lib/api/service";
@@ -532,8 +532,17 @@ const WO_STATUS_COLOR: Record<WorkOrderStatus, string> = {
 };
 const WO_OPEN_STATUSES: WorkOrderStatus[] = ["OPEN", "IN_PROGRESS", "QC"];
 
+// 27 Dec 2026 — why a button is off, as text: phones show no tooltip.
+function WhyDisabled({ id, reason }: { id: string; reason: string }) {
+  return (
+    <p id={id} style={{ fontSize: 13, color: "var(--steel)", textAlign: "right", margin: "-6px 0 12px", overflowWrap: "anywhere" }}>
+      {reason}
+    </p>
+  );
+}
+
 function WorkOrdersSection({
-  vehicleId, disableCreate, disabledReason, onActiveOrderChange,
+  vehicleId, disableCreate, disabledReason, onUnpaid, onActiveOrderChange,
 }: {
   vehicleId: string;
   // Chris's own explicit ask, 1 Aug QA: a real gap surfaced live — a
@@ -545,6 +554,8 @@ function WorkOrdersSection({
   // common case by disabling the button before the click happens.
   disableCreate?: boolean;
   disabledReason?: string;
+  /** The server refused because of an open bill: this page knew too little. */
+  onUnpaid: () => void;
   // Reports this section's own "is there an active WorkOrder right
   // now" state up to the parent, so EstimatesSection (a sibling, not
   // a child) can disable its own "Buat Estimasi" button in response
@@ -577,7 +588,7 @@ function WorkOrdersSection({
       await create();
     } catch (err) {
       const report = unpaidJobsFromError(err);
-      if (report) setUnpaid(report);
+      if (report) { setUnpaid(report); onUnpaid(); }
       else setCreateError(sheetErrorFrom(err, "Gagal membuat work order.").lines[0]);
     } finally {
       setCreating(false);
@@ -614,11 +625,12 @@ function WorkOrdersSection({
           className="btn-rust"
           onClick={createAndOpen}
           disabled={creating || disableCreate}
-          title={disableCreate ? disabledReason : undefined}
+          aria-describedby={disableCreate && disabledReason ? "why-no-work-order" : undefined}
         >
           {creating ? <Loader2 size={15} style={{ animation: "spin 1s linear infinite" }} /> : <><Plus size={16} /> Buat Work Order</>}
         </button>
       </div>
+      {disableCreate && disabledReason && <WhyDisabled id="why-no-work-order" reason={disabledReason} />}
       {createError && <p role="alert" style={{ color: "var(--danger)", fontSize: 13.5, margin: "0 0 12px" }}>{createError}</p>}
       {unpaid && <UnpaidJobsSheet report={unpaid} action="buat work order" onAllow={create} onClose={() => setUnpaid(null)} />}
 
@@ -661,11 +673,13 @@ const EST_STATUS_COLOR: Record<EstimateStatus, string> = {
 };
 
 function EstimatesSection({
-  vehicleId, disableCreate, disabledReason, onPendingChange,
+  vehicleId, disableCreate, disabledReason, onUnpaid, onPendingChange,
 }: {
   vehicleId: string;
   disableCreate?: boolean;
   disabledReason?: string;
+  /** The server refused because of an open bill: this page knew too little. */
+  onUnpaid: () => void;
   // Reports this section's own "is there a PENDING estimate right
   // now" state up to the parent, so WorkOrdersSection (a sibling)
   // can disable its own "Buat Work Order" button in response — same
@@ -698,7 +712,7 @@ function EstimatesSection({
       await create();
     } catch (err) {
       const report = unpaidJobsFromError(err);
-      if (report) setUnpaid(report);
+      if (report) { setUnpaid(report); onUnpaid(); }
       else setCreateError(sheetErrorFrom(err, "Gagal membuat estimasi.").lines[0]);
     } finally {
       setCreating(false);
@@ -723,11 +737,12 @@ function EstimatesSection({
           className="btn-rust"
           onClick={createDraft}
           disabled={creating || disableCreate}
-          title={disableCreate ? disabledReason : undefined}
+          aria-describedby={disableCreate && disabledReason ? "why-no-estimate" : undefined}
         >
           {creating ? <Loader2 size={15} style={{ animation: "spin 1s linear infinite" }} /> : <><Plus size={16} /> Buat Estimasi</>}
         </button>
       </div>
+      {disableCreate && disabledReason && <WhyDisabled id="why-no-estimate" reason={disabledReason} />}
       {createError && <p role="alert" style={{ color: "var(--danger)", fontSize: 13.5, margin: "0 0 12px" }}>{createError}</p>}
       {unpaid && <UnpaidJobsSheet report={unpaid} action="buat estimasi" onAllow={create} onClose={() => setUnpaid(null)} />}
 
@@ -994,6 +1009,11 @@ function VehicleDetailContent() {
   const [activeWorkOrder, setActiveWorkOrder] = useState<{ has: boolean; number: string | null }>({ has: false, number: null });
   const [pendingEstimate, setPendingEstimate] = useState<{ has: boolean; number: string | null }>({ has: false, number: null });
 
+  // 27 Dec 2026 — open bills on this vehicle: the notice, and whether the two
+  // buttons can be used at all.
+  const { page: unpaidJobs, reload: reloadUnpaidJobs } = useUnpaidJobs(vehicleId);
+  const gate = newJobGate(unpaidJobs);
+
   const load = () => vehiclesApi.get(vehicleId).then(setVehicle).finally(() => setLoading(false));
   useEffect(() => {
     if (vehicleId) load();
@@ -1073,7 +1093,7 @@ function VehicleDetailContent() {
 
       <VehicleHistorySection vehicleId={vehicle.id} savedAt={vehicle.updated_at} />
 
-      <UnpaidJobsNotice vehicleId={vehicle.id} />
+      <UnpaidJobsNotice page={unpaidJobs} />
 
       <EstimatesSection
         vehicleId={vehicle.id}
@@ -1087,25 +1107,27 @@ function VehicleDetailContent() {
         // state (see onPendingChange right below, and
         // WorkOrdersSection's own disableCreate just past this) --
         // just never wired into THIS section's own button.
-        disableCreate={activeWorkOrder.has || pendingEstimate.has}
+        disableCreate={activeWorkOrder.has || pendingEstimate.has || gate.disabled}
+        onUnpaid={reloadUnpaidJobs}
         disabledReason={
           activeWorkOrder.has
             ? `Kendaraan ini sedang dikerjakan (WO #${activeWorkOrder.number})`
             : pendingEstimate.has
             ? `Kendaraan ini sudah punya estimasi menunggu persetujuan (EST #${pendingEstimate.number})`
-            : undefined
+            : gate.reason
         }
         onPendingChange={(has, number) => setPendingEstimate({ has, number })}
       />
       <WorkOrdersSection
         vehicleId={vehicle.id}
-        disableCreate={activeWorkOrder.has || pendingEstimate.has}
+        disableCreate={activeWorkOrder.has || pendingEstimate.has || gate.disabled}
+        onUnpaid={reloadUnpaidJobs}
         disabledReason={
           activeWorkOrder.has
             ? `Kendaraan ini sudah punya work order aktif (WO #${activeWorkOrder.number})`
             : pendingEstimate.has
             ? `Kendaraan ini punya estimasi menunggu persetujuan (EST #${pendingEstimate.number})`
-            : undefined
+            : gate.reason
         }
         onActiveOrderChange={(has, number) => setActiveWorkOrder({ has, number })}
       />

@@ -51,6 +51,27 @@ export function unpaidJobsFromError(err: unknown): UnpaidJobsReport | null {
   return response?.status === 409 && response.data?.code === "UNPAID_JOBS" ? response.data.unpaid ?? null : null;
 }
 
+/**
+ * May "Buat Estimasi" / "Buat Work Order" be used on this vehicle? They are off
+ * whenever the server would refuse this person whatever they do. For the owner
+ * they stay on when every bill is issued: clicking asks for his reason.
+ * null (still loading, or it failed) = on; the server checks anyway.
+ */
+export function newJobGate(report: UnpaidJobsReport | null): { disabled: boolean; reason?: string } {
+  if (!report || !report.blocked || report.can_override) return { disabled: false };
+  const names = report.items
+    .filter((item) => item.kind !== "NOT_DUE")
+    .map((item) => (item.work_order_number ? `WO #${item.work_order_number}` : item.invoice_number ?? "sebelumnya"));
+  const shown = names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} lainnya`] : names;
+  const list = shown.length > 1 ? `${shown.slice(0, -1).join(", ")} dan ${shown[shown.length - 1]}` : shown[0];
+  return {
+    disabled: true,
+    reason: report.must_bill
+      ? `Selesaikan dulu invoice ${list}.`
+      : `Invoice ${list} belum lunas. Catat bayarnya dulu, atau minta izin pemilik bengkel.`,
+  };
+}
+
 /** Where to go to finish this bill. */
 export function unpaidJobHref(item: UnpaidJobItem): string {
   if (item.kind === "UNBILLED") return `/dashboard/vehicle-detail?id=${item.vehicle_id}&tagih=${item.service_record_id}`;

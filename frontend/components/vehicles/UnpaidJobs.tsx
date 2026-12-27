@@ -3,12 +3,14 @@
 // starting a new job, and how to finish it (lib/api/unpaidJobs.ts).
 //   UnpaidJobsSheet   after the server refused; the owner can allow it here
 //   UnpaidJobsNotice  on the vehicle page, before anyone taps
+//   useUnpaidJobs     one report for that page: the notice and the two buttons
+//                     (newJobGate) read the same one, so they can't disagree
 import Sheet, { SheetError, sheetErrorFrom, SheetErrorValue } from "@/components/ui/Sheet";
 import { unpaidJobHref, UnpaidJobItem, unpaidJobsApi, UnpaidJobsPage, UnpaidJobsReport } from "@/lib/api/unpaidJobs";
 import { formatDateID } from "@/lib/format";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 function rupiah(value: string | null): string {
   return new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(Number(value ?? 0));
@@ -103,14 +105,37 @@ export function UnpaidJobsSheet({ report, action, onAllow, onClose }: {
   );
 }
 
-export function UnpaidJobsNotice({ vehicleId }: { vehicleId: string }) {
-  const [page, setPage] = useState<UnpaidJobsPage | null>(null);
-  // Only a heads-up: the server checks again when a job is started.
-  useEffect(() => {
-    let current = true;
-    unpaidJobsApi.get(vehicleId).then((data) => { if (current) setPage(data); }).catch(() => {});
-    return () => { current = false; };
+/**
+ * What is still open on this vehicle. Asked again when the person comes back to
+ * this tab, so a bill finished elsewhere doesn't keep the buttons off. Only a
+ * heads-up: the server checks again when a job is started.
+ */
+export function useUnpaidJobs(vehicleId: string): { page: UnpaidJobsPage | null; reload: () => void } {
+  const [loaded, setLoaded] = useState<{ vehicleId: string; page: UnpaidJobsPage } | null>(null);
+  const latest = useRef(0);
+
+  const reload = useCallback(() => {
+    if (!vehicleId) return;
+    const request = ++latest.current;   // a slow older answer never wins
+    unpaidJobsApi.get(vehicleId)
+      .then((page) => { if (request === latest.current) setLoaded({ vehicleId, page }); })
+      .catch(() => {});
   }, [vehicleId]);
+
+  useEffect(() => {
+    reload();
+    const onVisible = () => { if (document.visibilityState === "visible") reload(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      latest.current += 1;
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [reload]);
+
+  return { page: loaded?.vehicleId === vehicleId ? loaded.page : null, reload };
+}
+
+export function UnpaidJobsNotice({ page }: { page: UnpaidJobsPage | null }) {
   if (!page) return null;
 
   const { items, other_vehicles: others, past_overrides: past } = page;
@@ -121,8 +146,17 @@ export function UnpaidJobsNotice({ vehicleId }: { vehicleId: string }) {
         <>
           <h2 className="unpaid-title" style={{ color: page.blocked ? "var(--danger)" : undefined }}>
             <AlertTriangle size={16} aria-hidden="true" />
-            {page.blocked ? "Belum bisa buat estimasi atau work order baru" : "Ada tagihan yang belum jatuh tempo"}
+            {!page.blocked
+              ? "Ada tagihan yang belum jatuh tempo"
+              : page.can_override
+              ? "Tagihan belum lunas, perlu izin Anda"
+              : "Belum bisa buat estimasi atau work order baru"}
           </h2>
+          {page.can_override && (
+            <p style={{ fontSize: 13, color: "var(--steel)", margin: "4px 0 0" }}>
+              Untuk mengizinkan pekerjaan baru: klik Buat Estimasi atau Buat Work Order, lalu isi alasannya.
+            </p>
+          )}
           <Items items={items} />
         </>
       )}
