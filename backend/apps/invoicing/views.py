@@ -236,7 +236,15 @@ class InvoiceDetailView(TenantScopedAPIView):
 
     def get(self, request, pk):
         invoice = self.get_object(pk)
-        return Response({"success": True, "invoice": InvoiceSerializer(invoice).data})
+        data = InvoiceSerializer(invoice).data
+        if invoice.status == "DRAFT":
+            # 27 Dec 2026 — "Tambah part" fills in the price agreed on the
+            # estimate. Only here, not in the serializer: the invoice list
+            # would run extra queries for every row.
+            data = {**data, "agreed_part_prices": {
+                str(part_id): str(price) for part_id, price in invoice.agreed_part_prices().items()
+            }}
+        return Response({"success": True, "invoice": data})
 
 
 class InvoiceStatusUpdateView(TenantScopedAPIView):

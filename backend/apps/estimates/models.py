@@ -201,6 +201,9 @@ class Estimate(TenantScopedModel):
                     WorkOrderMaterialLine.objects.create(
                         organization=self.organization, work_order=work_order,
                         part=line.part, quantity=line.quantity,
+                        # 27 Dec 2026 -- the same link for parts: the agreed
+                        # price reaches the invoice.
+                        estimate_line_item=line,
                     )
             self.status = "APPROVED"
             self.work_order = work_order

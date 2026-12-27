@@ -392,10 +392,17 @@ class Invoice(TenantScopedModel):
         from apps.accounting.periods import safe_local_date
         return safe_local_date(timezone.now())
 
+    def agreed_part_prices(self):
+        """{part_id: price} from the approved estimate behind this job."""
+        from apps.workorders.agreed_prices import agreed_part_prices
+        return agreed_part_prices(getattr(self.service_record, "work_order", None))
+
     def add_part_line(self, *, part, quantity, unit_price=None):
         """Adds a part used on this job: stock goes down now (through a real
         PartUsage, so the vehicle's service history shows it), the line is
-        billed at the selling price, and its cost moves Inventory -> COGS."""
+        billed at the selling price, and its cost moves Inventory -> COGS.
+        27 Dec 2026: without a typed price, a part that is on this job's
+        estimate gets the price agreed there."""
         from apps.accounting.models import AccountingPeriod
         from apps.core.events.bus import default_bus
         from apps.inventory.models import PartUsage
@@ -403,7 +410,9 @@ class Invoice(TenantScopedModel):
 
         if part.organization_id != self.organization_id:
             raise ValueError("Part tidak ditemukan.")
-        price = part.unit_price if unit_price in (None, "") else unit_price
+        price = unit_price
+        if price in (None, ""):
+            price = self.agreed_part_prices().get(part.id, part.unit_price)
         _, qty, price = self._clean_labor(part.name, quantity, price)
         unit_cost = self._current_unit_cost(part)
         today = self._today()
