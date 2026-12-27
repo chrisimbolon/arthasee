@@ -15,6 +15,8 @@ const SUBNAV = [
   { href: "/dashboard/settings/accounting-period", label: "Periode Akuntansi" },
   // 12 Dec 2026 — the number for each stock-alert tier (Stok Perlu Diisi).
   { href: "/dashboard/settings/stock-alerts", label: "Peringatan Stok" },
+  // 27 Dec 2026 — special prices per kind of customer.
+  { href: "/dashboard/settings/price-groups", label: "Golongan Harga" },
   // Daftar Jasa (Phase 21, Task 21.3) left Pengaturan on 11 Dec 2026: it is
   // now the "Jasa" tab of Spare Parts & Jasa (/dashboard/inventory?tab=jasa).
   // Its old route redirects there.
@@ -24,7 +26,8 @@ export default function SettingsSubNav() {
   const pathname = usePathname();
 
   return (
-    <div style={{ display: "flex", gap: 20, marginBottom: 24, borderBottom: "1px solid var(--line)" }}>
+    // .subnav-row: scrolls sideways when the tabs don't fit (phones).
+    <div className="subnav-row" style={{ display: "flex", gap: 20, marginBottom: 24, borderBottom: "1px solid var(--line)" }}>
       {SUBNAV.map((item) => {
         const active = pathname === item.href;
         return (

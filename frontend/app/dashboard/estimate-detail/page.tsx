@@ -14,6 +14,7 @@ import {
   Estimate, EstimateLineKind, EstimateRejectionReason, estimateLineItemsApi, estimatesApi,
 } from "@/lib/api/estimates";
 import { organizationsApi } from "@/lib/api/organizations";
+import { partPriceFor } from "@/lib/api/priceGroups";
 import JasaSearchInput, { priceLabel } from "@/components/service/JasaSearchInput";
 import { Part, ServiceItem, partsApi, serviceItemsApi } from "@/lib/api/service";
 import { ReadinessBlockedError, readinessBlockFromError } from "@/lib/readiness";
@@ -304,6 +305,61 @@ const DiagnosisCard = forwardRef<FieldCardHandle, { estimate: Estimate; onUpdate
   );
 });
 
+// 27 Dec 2026 — "Reguler Rp 250.000" under a line that costs something else.
+// Nothing for a Reguler estimate, or when the shop hides the group.
+function regularNote(estimate: Estimate, line: Estimate["line_items"][number]): string | null {
+  if (estimate.price_group === null || estimate.price_group_name === null || line.regular_price === null) return null;
+  return Number(line.unit_price) === Number(line.regular_price) ? "Harga Reguler" : `Reguler ${money(line.regular_price)}`;
+}
+
+// 27 Dec 2026 — Golongan Harga: which prices this estimate uses, and "Perbarui
+// harga" when the customer's group changed after it was made. Never printed.
+function PriceGroupCard({ estimate, onUpdated }: { estimate: Estimate; onUpdated: (e: Estimate) => void }) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const change = estimate.price_change ?? null;
+  // A shop without any groups sees "Reguler" everywhere: that says nothing.
+  const showName = estimate.price_group_name !== null && (estimate.price_group !== null || change !== null);
+  if (!showName && !change) return null;
+
+  const refresh = async () => {
+    setSaving(true); setError(null);
+    try {
+      onUpdated(await estimatesApi.refreshPrices(estimate.id));
+    } catch (err) {
+      const apiMessage = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      setError(apiMessage || "Gagal memperbarui harga.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="card" style={{ marginBottom: 20 }}>
+      {showName && <div style={{ fontSize: 14 }}>Golongan harga: <strong>{estimate.price_group_name}</strong></div>}
+      {change && (
+        <div role="status" style={{
+          background: "var(--hazard-light)", color: "var(--ink)", borderRadius: 6, padding: "12px 14px", marginTop: showName ? 12 : 0,
+          display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 12, fontSize: 13.5, lineHeight: 1.5,
+        }}>
+          <span style={{ flex: "1 1 260px" }}>
+            <strong>
+              {change.from && change.to
+                ? `Golongan ${estimate.customer_name} berubah dari ${change.from} ke ${change.to}.`
+                : `Harga untuk ${estimate.customer_name} berubah.`}
+            </strong>{" "}
+            Total menjadi <span className="mono">{money(change.total)}</span>. Harga yang diketik sendiri tidak ikut berubah.
+          </span>
+          <button className="btn-rust" onClick={refresh} disabled={saving}>
+            {saving && <Loader2 size={15} style={{ animation: "spin 1s linear infinite" }} />} Perbarui harga
+          </button>
+        </div>
+      )}
+      {error && <div role="alert" style={{ color: "var(--danger)", fontSize: 13, marginTop: 8 }}>{error}</div>}
+    </div>
+  );
+}
+
 function LineItemsSection({ estimate, catalog, serviceItems, vehicleClass, onUpdated }: {
   estimate: Estimate; catalog: Part[]; serviceItems: ServiceItem[]; vehicleClass: string; onUpdated: () => void;
 }) {
@@ -325,6 +381,7 @@ function LineItemsSection({ estimate, catalog, serviceItems, vehicleClass, onUpd
   // the person types, without re-looking the part up on every keystroke.
   const [selectedCostPrice, setSelectedCostPrice] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
+  const [lineError, setLineError] = useState<string | null>(null);
 
   // Real gap caught in QA: selecting a Part previously only set
   // partId — nothing ever read that part's own current price from
@@ -345,7 +402,8 @@ function LineItemsSection({ estimate, catalog, serviceItems, vehicleClass, onUpd
   const handlePartChange = (id: string) => {
     setPartId(id);
     const selected = catalog.find((p) => p.id === id);
-    setUnitPrice(selected ? String(Math.round(Number(selected.unit_price))) : "");
+    // 27 Dec 2026 — in the estimate's own price group (Golongan Harga).
+    setUnitPrice(selected ? String(Math.round(Number(partPriceFor(selected, estimate.price_group)))) : "");
     // cost_price is 0 for a part with no real GRN yet (§ formatDateShortID's
     // own sibling convention elsewhere: 0/unset means "unknown", not "free") —
     // null in that case, same as marginPercent() on the inventory page, so the
@@ -376,7 +434,7 @@ function LineItemsSection({ estimate, catalog, serviceItems, vehicleClass, onUpd
   const addLine = async () => {
     if (kind === "labor" && (!description || !unitPrice)) return;
     if (kind === "part" && (!partId || !unitPrice)) return;
-    setSaving(true);
+    setSaving(true); setLineError(null);
     try {
       await estimateLineItemsApi.create(estimate.id, {
         kind, description: kind === "part" ? (catalog.find((p) => p.id === partId)?.name ?? description) : description,
@@ -385,6 +443,10 @@ function LineItemsSection({ estimate, catalog, serviceItems, vehicleClass, onUpd
       });
       setDescription(""); setPartId(""); setQuantity("1"); setUnitPrice(""); setServiceItem(null);
       onUpdated();
+    } catch (err) {
+      // 27 Dec 2026 — e.g. staff typing less than this customer's price.
+      const apiMessage = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      setLineError(apiMessage || "Gagal menambah item.");
     } finally {
       setSaving(false);
     }
@@ -402,7 +464,12 @@ function LineItemsSection({ estimate, catalog, serviceItems, vehicleClass, onUpd
       <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: editable ? 16 : 0 }}>
         {estimate.line_items.map((li) => (
           <div key={li.id} className="mono" style={{ fontSize: 13, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span>{li.description} × {li.quantity}</span>
+            <span>
+              {li.description} × {li.quantity}
+              {regularNote(estimate, li) && (
+                <span style={{ display: "block", fontFamily: "inherit", fontSize: 11.5, color: "var(--steel)" }}>{regularNote(estimate, li)}</span>
+              )}
+            </span>
             <span style={{ display: "flex", alignItems: "center", gap: 10 }}>
               {money(li.subtotal)}
               {editable && (
@@ -457,6 +524,10 @@ function LineItemsSection({ estimate, catalog, serviceItems, vehicleClass, onUpd
         </div>
       )}
 
+      {lineError && (
+        <div role="alert" style={{ background: "var(--danger-light)", color: "var(--danger)", padding: "9px 12px", borderRadius: 5, fontSize: 13, marginTop: 10 }}>{lineError}</div>
+      )}
+
       {/* 24 Sep 2026 — warning only, never a block. Made's own stated rule
           ("harus ada margin dari HPP") is a business judgment call, not an
           accounting-integrity guardrail — a warranty replacement or a
@@ -478,6 +549,17 @@ function LineItemsSection({ estimate, catalog, serviceItems, vehicleClass, onUpd
       <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 14, paddingTop: 14, borderTop: "1px solid var(--line)" }}>
         <span style={{ fontSize: 15, fontWeight: 700 }}>Total: <span className="mono">{money(estimate.total)}</span></span>
       </div>
+      {/* 27 Dec 2026 — only sent to the owner. */}
+      {estimate.parts_profit && (
+        <div style={{ textAlign: "right", fontSize: 12.5, color: "var(--steel)", marginTop: 6 }}>
+          Untung part dan oli:{" "}
+          <strong className="mono" style={{ color: Number(estimate.parts_profit.amount) < 0 ? "var(--danger)" : "var(--ink)" }}>
+            {money(estimate.parts_profit.amount)}
+          </strong>{" "}
+          {estimate.parts_profit.without_cost > 0 && `, belum termasuk ${estimate.parts_profit.without_cost} part tanpa HPP `}
+          (hanya terlihat oleh pemilik)
+        </div>
+      )}
     </div>
   );
 }
@@ -517,12 +599,13 @@ function EstimateDetailContent() {
   const [serviceItems, setServiceItems] = useState<ServiceItem[]>([]);
   const [vehicleClass, setVehicleClass] = useState("");
   const vehicleId = estimate?.vehicle;
+  const priceGroup = estimate?.price_group;
   useEffect(() => {
     if (!vehicleId) return;
-    serviceItemsApi.list({ vehicleId })
+    serviceItemsApi.list({ vehicleId, priceGroup })
       .then((res) => { setServiceItems(res.results); setVehicleClass(res.vehicle_class ?? ""); })
       .catch(() => setServiceItems([]));
-  }, [vehicleId]);
+  }, [vehicleId, priceGroup]);
   useEffect(() => {
     organizationsApi.mine().then((res) => {
       if (res) { setOrgName(res.organization.name); setOrgAddress(res.organization.address); }
@@ -697,7 +780,9 @@ function EstimateDetailContent() {
       <div className="no-print">
         <OdometerCard ref={odometerRef} estimate={estimate} onUpdated={load} />
         <DiagnosisCard ref={diagnosisRef} estimate={estimate} onUpdated={load} />
-        <LineItemsSection estimate={estimate} catalog={catalog} serviceItems={serviceItems} vehicleClass={vehicleClass} onUpdated={load} />
+        <PriceGroupCard estimate={estimate} onUpdated={setEstimate} />
+        {/* key: after "Perbarui harga" a half-typed item starts again at the new prices. */}
+        <LineItemsSection key={estimate.price_group ?? "reguler"} estimate={estimate} catalog={catalog} serviceItems={serviceItems} vehicleClass={vehicleClass} onUpdated={load} />
 
         {estimate.status === "APPROVED" && estimate.work_order && (
           <div className="card" style={{ textAlign: "center", padding: 24 }}>

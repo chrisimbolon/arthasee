@@ -17,6 +17,7 @@
 // =============================================================================
 import ReadinessBlockNotice from "@/components/readiness/ReadinessBlockNotice";
 import Sheet, { SheetError, sheetErrorFrom, SheetErrorValue } from "@/components/ui/Sheet";
+import { partPriceFor } from "@/lib/api/priceGroups";
 import JasaSearchInput, { priceLabel } from "@/components/service/JasaSearchInput";
 import { Invoice, InvoiceStatus, invoicesApi } from "@/lib/api/invoicing";
 import { organizationsApi } from "@/lib/api/organizations";
@@ -116,10 +117,10 @@ function DraftJasaEditor({ invoice, onUpdated }: { invoice: Invoice; onUpdated: 
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    serviceItemsApi.list({ vehicleId: invoice.vehicle_id })
+    serviceItemsApi.list({ vehicleId: invoice.vehicle_id, priceGroup: invoice.price_group })
       .then((res) => { setServiceItems(res.results); setVehicleClass(res.vehicle_class ?? ""); })
       .catch(() => setServiceItems([]));
-  }, [invoice.vehicle_id]);
+  }, [invoice.vehicle_id, invoice.price_group]);
 
   const run = async (action: () => Promise<unknown>, fallback: string): Promise<boolean> => {
     setBusy(true); setError(null);
@@ -299,8 +300,9 @@ function DraftPartEditor({ invoice, onUpdated, onPendingChange }: {
   const choosePart = (id: string) => {
     setPartId(id);
     const p = catalog.find((c) => c.id === id);
-    // 27 Dec 2026 — the price agreed on the estimate comes before the normal one.
-    setPrice(p ? String(Math.round(Number(invoice.agreed_part_prices?.[p.id] ?? p.unit_price))) : "");
+    // 27 Dec 2026 — the price agreed on the estimate comes first, then the
+    // price of this job's price group.
+    setPrice(p ? String(Math.round(Number(invoice.agreed_part_prices?.[p.id] ?? partPriceFor(p, invoice.price_group)))) : "");
   };
 
   const addPart = async () => {

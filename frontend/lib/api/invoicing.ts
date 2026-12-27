@@ -55,6 +55,8 @@ export interface Invoice {
   // 27 Dec 2026 — part id -> price agreed on the estimate. Only sent for one
   // DRAFT invoice (GET /api/invoices/<id>/), never in lists.
   agreed_part_prices?:     Record<string, string>;
+  // Same request: the price group of this job, null = Reguler (Golongan Harga).
+  price_group?:            string | null;
   // A real, derived field from the backend (Invoice.is_overdue,
   // models.py) -- never settable, never stored independently of
   // due_date/status. True only when due_date is set, has passed, AND

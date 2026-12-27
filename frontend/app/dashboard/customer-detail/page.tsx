@@ -23,6 +23,8 @@
 // pattern the RT Mudah reference showed, just as its own section here
 // rather than a modal tab.
 import { Customer, CustomerFieldChange, CustomerType, customersApi } from "@/lib/api/service";
+import PriceGroupPicker from "@/components/customers/PriceGroupPicker";
+import { REGULAR_NAME, usePriceGroups } from "@/lib/api/priceGroups";
 import { AlertTriangle, ArrowLeft, Loader2, Pencil } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -36,9 +38,11 @@ function formatChangedAt(iso: string): string {
 
 function EditCustomerCard({ customer, onSaved }: { customer: Customer; onSaved: () => void }) {
   const [editing, setEditing] = useState(false);
+  const priceGroups = usePriceGroups();
   const [form, setForm] = useState({
     name: customer.name, phone: customer.phone,
     stnk_name: customer.stnk_name, customer_type: customer.customer_type,
+    price_group: customer.price_group,
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,6 +51,7 @@ function EditCustomerCard({ customer, onSaved }: { customer: Customer; onSaved: 
     setForm({
       name: customer.name, phone: customer.phone,
       stnk_name: customer.stnk_name, customer_type: customer.customer_type,
+      price_group: customer.price_group,
     });
     setError(null);
     setEditing(true);
@@ -60,8 +65,9 @@ function EditCustomerCard({ customer, onSaved }: { customer: Customer; onSaved: 
       await customersApi.update(customer.id, form);
       setEditing(false);
       onSaved();
-    } catch {
-      setError("Gagal menyimpan perubahan.");
+    } catch (err) {
+      const errors = (err as { response?: { data?: { errors?: { price_group?: string[] } } } })?.response?.data?.errors;
+      setError(errors?.price_group?.join(" ") || "Gagal menyimpan perubahan.");
     } finally {
       setSaving(false);
     }
@@ -93,6 +99,17 @@ function EditCustomerCard({ customer, onSaved }: { customer: Customer; onSaved: 
             <div style={{ fontSize: 11.5, color: "var(--steel)" }}>Jenis Pelanggan</div>
             <div style={{ fontSize: 14 }}>{customer.customer_type === "INSTITUTIONAL" ? "Institusi/Tender" : "Perorangan"}</div>
           </div>
+          {(priceGroups?.groups.length ?? 0) > 0 && (
+            <div>
+              <div style={{ fontSize: 11.5, color: "var(--steel)" }}>Golongan Harga</div>
+              <div style={{ fontSize: 14 }}>
+                {customer.price_group_name ?? REGULAR_NAME}
+                {priceGroups?.groups.some((g) => g.id === customer.price_group && !g.is_active) && (
+                  <span style={{ color: "var(--steel)" }}> (nonaktif, memakai harga Reguler)</span>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     );
@@ -118,16 +135,23 @@ function EditCustomerCard({ customer, onSaved }: { customer: Customer; onSaved: 
         <label className="label">Nama di STNK</label>
         <input className="input" value={form.stnk_name} onChange={(e) => setForm({ ...form, stnk_name: e.target.value })} placeholder="Kosongkan jika sama" />
       </div>
-      <div style={{ marginBottom: 20 }}>
+      <div style={{ marginBottom: 14 }}>
         <label className="label">Jenis Pelanggan</label>
         <select
           className="input" value={form.customer_type}
-          onChange={(e) => setForm({ ...form, customer_type: e.target.value as CustomerType })}
+          // A group belongs to one type: another type starts at Reguler.
+          onChange={(e) => {
+            const customer_type = e.target.value as CustomerType;
+            setForm({ ...form, customer_type, price_group: customer_type === customer.customer_type ? customer.price_group : null });
+          }}
         >
           <option value="INDIVIDUAL">Perorangan</option>
           <option value="INSTITUTIONAL">Institusi/Tender</option>
         </select>
       </div>
+      <PriceGroupPicker settings={priceGroups} customerType={form.customer_type} value={form.price_group}
+        onChange={(id) => setForm({ ...form, price_group: id })} disabled={saving} />
+      <div style={{ height: 20 }} />
       <div style={{ display: "flex", gap: 8 }}>
         <button className="btn-rust" type="submit" disabled={saving}>
           {saving ? <Loader2 size={15} style={{ animation: "spin 1s linear infinite" }} /> : "Simpan"}

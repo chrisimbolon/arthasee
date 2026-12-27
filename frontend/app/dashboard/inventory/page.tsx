@@ -42,6 +42,8 @@ import {
   AlertTriangle, ClipboardList, Clock, History, Loader2, Package, Pencil, Plus, X,
 } from "lucide-react";
 import RupiahInput, { toRupiahValue } from "@/components/form/RupiahInput";
+import GroupPriceFields, { changedGroupPrices, GroupPriceDraft, groupPriceDraft } from "@/components/inventory/GroupPriceFields";
+import { usePriceGroups } from "@/lib/api/priceGroups";
 import FitmentChips from "@/components/inventory/FitmentChips";
 import FitmentEditor from "@/components/inventory/FitmentEditor";
 import { vehicleCatalogApi, VehicleCatalog } from "@/lib/api/service";
@@ -326,6 +328,10 @@ function PartFormModal({
   const [showFitmentProblems, setShowFitmentProblems] = useState(false);
   const hasLegacyFitment = (editingPart?.fitments ?? []).some((f) => f.legacy);
 
+  // 27 Dec 2026 — Golongan Harga: saved after the part, only what changed.
+  const priceGroups = usePriceGroups();
+  const [groupPrices, setGroupPrices] = useState<GroupPriceDraft>(() => groupPriceDraft(editingPart?.group_prices));
+
   const loadCatalog = async () => {
     try {
       setCatalog(await vehicleCatalogApi.get());
@@ -389,6 +395,19 @@ function PartFormModal({
           ?.response?.data?.errors?.fitments;
         onSaved(part);
         setError(`Part tersimpan, tetapi kecocokan kendaraan belum: ${messages?.join(" ") || "coba simpan lagi."}`);
+        setSaving(false);
+        return;
+      }
+    }
+    const changedPrices = changedGroupPrices(groupPrices, part.group_prices);
+    if (priceGroups?.can_edit && Object.keys(changedPrices).length > 0) {
+      try {
+        part = await partsApi.setGroupPrices(part.id, changedPrices);
+        setSavedPart(part);
+      } catch (err) {
+        const message = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+        onSaved(part);
+        setError(`Part tersimpan, tetapi harga golongan belum: ${message ?? "coba simpan lagi."}`);
         setSaving(false);
         return;
       }
@@ -459,6 +478,11 @@ function PartFormModal({
               Harga Beli (HPP) akan terisi otomatis setelah part ini menerima GRN pertamanya.
             </p>
           )}
+          <GroupPriceFields
+            settings={priceGroups} regular={form.unit_price}
+            cost={editingPart ? toNumber(editingPart.cost_price) : 0}
+            draft={groupPrices} onChange={setGroupPrices} disabled={saving}
+          />
           <StockAlertPicker
             value={form.stock_alert_level}
             minimumStock={form.minimum_stock}

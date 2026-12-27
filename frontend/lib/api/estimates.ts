@@ -18,6 +18,10 @@ export interface EstimateLineItem {
   part_name:   string | null;
   // 21 Oct 2026 (Phase 21, Task 21.4) — the Daftar Jasa item, if picked from it.
   service_item: string | null;
+  // 27 Dec 2026 — the price list when this line was made: for the estimate's
+  // price group, and Reguler. Null for jasa typed by hand and older lines.
+  list_price:    string | null;
+  regular_price: string | null;
   subtotal:    string;
   created_at:  string;
 }
@@ -45,6 +49,14 @@ export interface Estimate {
   work_order:        string | null;
   line_items:        EstimateLineItem[];
   total:             string;
+  // 27 Dec 2026 — Golongan Harga. id null = Reguler; name null = the shop
+  // switched it off in Pengaturan, so the page shows nothing about it.
+  price_group:       string | null;
+  price_group_name:  string | null;
+  // Only from get() and refreshPrices(): the customer's group changed after
+  // this estimate was made, and (owner only) the profit on parts.
+  price_change?:     { from: string | null; to: string | null; total: string } | null;
+  parts_profit?:     { amount: string; without_cost: number } | null;
   created_by:        string | null;
   created_by_name:   string | null;
   created_at:        string;
@@ -80,6 +92,11 @@ export const estimatesApi = {
   },
   async approve(id: string, unpaidReason?: string): Promise<Estimate> {
     const { data } = await api.post(`/api/estimates/${id}/approve/`, unpaidReason ? { unpaid_reason: unpaidReason } : {});
+    return data.estimate;
+  },
+  // 27 Dec 2026 — "Perbarui harga": take over the customer's current price group.
+  async refreshPrices(id: string): Promise<Estimate> {
+    const { data } = await api.post(`/api/estimates/${id}/refresh-prices/`, {});
     return data.estimate;
   },
   async reject(id: string, reason: EstimateRejectionReason, notes?: string): Promise<Estimate> {

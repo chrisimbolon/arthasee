@@ -14,7 +14,9 @@ import {
   apiFieldErrors, draftToPayload, emptyVehicleDraft, tidyPlate, VehicleDraft, vehicleDraftProblems,
 } from "@/lib/vehicleForm";
 import { Loader2, X } from "lucide-react";
+import { usePriceGroups } from "@/lib/api/priceGroups";
 import { FormEvent, useState } from "react";
+import PriceGroupPicker from "./PriceGroupPicker";
 import VehicleFields from "./VehicleFields";
 
 export default function AddCustomerModal({
@@ -25,8 +27,10 @@ export default function AddCustomerModal({
 }) {
   const { catalog, failed: catalogFailed, reload } = useVehicleCatalog();
   const [customer, setCustomer] = useState({
-    name: "", phone: "", email: "", customer_type: "INDIVIDUAL" as CustomerType, stnkSame: true, stnk_name: "",
+    name: "", phone: "", email: "", customer_type: "INDIVIDUAL" as CustomerType,
+    price_group: null as string | null, stnkSame: true, stnk_name: "",
   });
+  const priceGroups = usePriceGroups();
   const [noVehicle, setNoVehicle] = useState(false);
   const [vehicle, setVehicle] = useState<VehicleDraft>(emptyVehicleDraft());
   const [showProblems, setShowProblems] = useState(false);
@@ -53,6 +57,7 @@ export default function AddCustomerModal({
           phone: customer.phone.trim(),
           email: customer.email.trim(),
           customer_type: customer.customer_type,
+          price_group: customer.price_group,
           stnk_name: customer.stnkSame ? "" : customer.stnk_name.trim(),
         },
         vehicle: noVehicle ? null : draftToPayload(vehicle),
@@ -82,7 +87,7 @@ export default function AddCustomerModal({
         background: on ? "var(--rust-light)" : "transparent", color: on ? "var(--rust-dark)" : "var(--ink)",
       }}>
         <input type="radio" name="customer_type" checked={on} disabled={saving}
-          onChange={() => setCustomer({ ...customer, customer_type: value })}
+          onChange={() => setCustomer({ ...customer, customer_type: value, price_group: null })}
           style={{ accentColor: "var(--rust)", width: 16, height: 16, margin: 0 }} />
         {label}
       </label>
@@ -120,6 +125,8 @@ export default function AddCustomerModal({
               {pill("INDIVIDUAL", "Perorangan")}
               {pill("INSTITUTIONAL", "Institusi/Tender")}
             </div>
+            <PriceGroupPicker settings={priceGroups} customerType={customer.customer_type} value={customer.price_group}
+              onChange={(id) => setCustomer({ ...customer, price_group: id })} disabled={saving} />
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>
               <div>
                 <label className="label" htmlFor="new-customer-phone">Telepon / WhatsApp</label>

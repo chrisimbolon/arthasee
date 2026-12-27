@@ -18,6 +18,9 @@ export interface Customer {
   // are eligible to have a Contract attached, rather than showing
   // every customer in that picker, undifferentiated, forever.
   customer_type: CustomerType;
+  // 27 Dec 2026 — Golongan Harga; null = Reguler.
+  price_group:      string | null;
+  price_group_name: string | null;
   vehicle_count: number;
   created_at:    string;
   updated_at:    string;
@@ -181,6 +184,9 @@ export interface Part {
   // 12 Dec 2026 — what this part fits, read-only; written via
   // partsApi.setFitments(). Always [] for a Fluida.
   fitments: PartFitment[];
+  // 27 Dec 2026 — price group id -> this part's own price for it. A group that
+  // isn't here follows unit_price (Reguler). Written via setGroupPrices().
+  group_prices: Record<string, string>;
   created_at:    string;
   updated_at:    string;
 }
@@ -335,13 +341,16 @@ export const customersApi = {
   // together, or not at all (vehicle null = customer only). A 400 carries
   // errors.customer or errors.vehicle (field -> messages).
   async createWithVehicle(payload: {
-    customer: { name: string; phone?: string; email?: string; stnk_name?: string; customer_type?: CustomerType };
+    customer: {
+      name: string; phone?: string; email?: string; stnk_name?: string; customer_type?: CustomerType;
+      price_group?: string | null;
+    };
     vehicle: Omit<VehicleCreatePayload, "customer"> | null;
   }): Promise<{ customer: Customer; vehicle: Vehicle | null }> {
     const { data } = await api.post("/api/customers/with-vehicle/", payload);
     return { customer: data.customer, vehicle: data.vehicle };
   },
-  async update(id: string, payload: Partial<{ name: string; phone: string; email: string; stnk_name: string; customer_type: CustomerType }>): Promise<Customer> {
+  async update(id: string, payload: Partial<{ name: string; phone: string; email: string; stnk_name: string; customer_type: CustomerType; price_group: string | null }>): Promise<Customer> {
     const { data } = await api.put(`/api/customers/${id}/`, payload);
     return data.customer;
   },
@@ -508,6 +517,11 @@ export const partsApi = {
     const { data } = await api.put(`/api/parts/${id}/fitments/`, { fitments });
     return data.part;
   },
+  // 27 Dec 2026 — owner only; null = follow Reguler.
+  async setGroupPrices(id: string, prices: Record<string, number | null>): Promise<Part> {
+    const { data } = await api.put(`/api/parts/${id}/group-prices/`, { prices });
+    return data.part;
+  },
   // 12 Dec 2026 — "Stok Perlu Diisi" on Ringkasan.
   async restockAlerts(): Promise<RestockAlerts> {
     const { data } = await api.get("/api/parts/restock-alerts/");
@@ -652,13 +666,15 @@ export interface ServiceItemPayload {
 export const serviceItemsApi = {
   // vehicleId (21 Oct 2026, Task 21.4): also returns each jasa's price for
   // that vehicle, and the vehicle's class ("" when it has none).
-  async list(opts?: { includeInactive?: boolean; vehicleId?: string }): Promise<{
+  // priceGroup (27 Dec 2026): that price, for this price group (null = Reguler).
+  async list(opts?: { includeInactive?: boolean; vehicleId?: string; priceGroup?: string | null }): Promise<{
     results: ServiceItem[]; can_edit: boolean; vehicle_class: string | null;
   }> {
     const { data } = await api.get("/api/service-items/", {
       params: {
         include_inactive: opts?.includeInactive ? "true" : undefined,
         vehicle: opts?.vehicleId || undefined,
+        price_group: opts?.priceGroup || undefined,
       },
     });
     return { results: data.results, can_edit: data.can_edit, vehicle_class: data.vehicle_class ?? null };
