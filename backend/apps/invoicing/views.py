@@ -241,9 +241,15 @@ class InvoiceDetailView(TenantScopedAPIView):
             # 27 Dec 2026 — "Tambah part" fills in the price agreed on the
             # estimate. Only here, not in the serializer: the invoice list
             # would run extra queries for every row.
-            data = {**data, "agreed_part_prices": {
-                str(part_id): str(price) for part_id, price in invoice.agreed_part_prices().items()
-            }}
+            price_group = invoice.job_price_group()
+            data = {
+                **data,
+                "agreed_part_prices": {
+                    str(part_id): str(price) for part_id, price in invoice.agreed_part_prices().items()
+                },
+                # Parts and jasa added here are priced in this group.
+                "price_group": str(price_group.pk) if price_group else None,
+            }
         return Response({"success": True, "invoice": data})
 
 

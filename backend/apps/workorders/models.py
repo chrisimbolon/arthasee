@@ -590,10 +590,12 @@ class WorkOrder(TenantScopedModel):
             # WorkOrderMaterialLine.unit_price_at_time itself, and every
             # WIP/COGS posting that depends on it, is completely
             # untouched by this change.
-            # 27 Dec 2026 — the price agreed on the estimate comes first; the
-            # normal selling price is only for parts without one.
+            # 27 Dec 2026 — the price agreed on the estimate comes first; a
+            # part without one gets the price of this job's price group.
+            from apps.service.pricing import job_group, part_price
             from apps.workorders.agreed_prices import agreed_material_prices
             agreed = agreed_material_prices(self, material_lines)
+            price_group = job_group(self.vehicle, self)
             PartUsage.objects.bulk_create([
                 PartUsage(
                     organization=self.organization,
@@ -601,7 +603,7 @@ class WorkOrder(TenantScopedModel):
                     part=line.part,
                     quantity=line.quantity,
                     unit_price_at_time=(
-                        line.part.unit_price if agreed[line.id] is None else agreed[line.id]
+                        part_price(line.part, price_group) if agreed[line.id] is None else agreed[line.id]
                     ),
                 )
                 for line in material_lines

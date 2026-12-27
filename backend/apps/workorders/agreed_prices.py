@@ -14,8 +14,8 @@ One rule, asked by everything that prices a part for a job:
        b. otherwise the estimate's price for that part, if there is only one.
           Free lines don't count here: one free unit on the estimate is no
           promise that every extra unit is free too.
-  3. Otherwise there is no agreed price: None, and the caller uses the part's
-     normal selling price.
+  3. Otherwise there is no agreed price: None, and the caller uses the price of
+     the job's price group (apps/service/pricing.py).
 
 Read-only. This is the SELLING price. WorkOrderMaterialLine.unit_price_at_time
 is the part's COST and is not touched.

@@ -397,6 +397,12 @@ class Invoice(TenantScopedModel):
         from apps.workorders.agreed_prices import agreed_part_prices
         return agreed_part_prices(getattr(self.service_record, "work_order", None))
 
+    def job_price_group(self):
+        """The price group of this job (Golongan Harga), None = Reguler."""
+        from apps.service.pricing import job_group
+        record = self.service_record
+        return job_group(record.vehicle, getattr(record, "work_order", None))
+
     def add_part_line(self, *, part, quantity, unit_price=None):
         """Adds a part used on this job: stock goes down now (through a real
         PartUsage, so the vehicle's service history shows it), the line is
@@ -412,7 +418,10 @@ class Invoice(TenantScopedModel):
             raise ValueError("Part tidak ditemukan.")
         price = unit_price
         if price in (None, ""):
-            price = self.agreed_part_prices().get(part.id, part.unit_price)
+            from apps.service.pricing import part_price
+            price = self.agreed_part_prices().get(part.id)
+            if price is None:
+                price = part_price(part, self.job_price_group())
         _, qty, price = self._clean_labor(part.name, quantity, price)
         unit_cost = self._current_unit_cost(part)
         today = self._today()

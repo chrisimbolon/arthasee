@@ -31,6 +31,7 @@ import re
 from decimal import Decimal, InvalidOperation
 
 from apps.service.models import normalise_vehicle_class
+from apps.service.pricing import job_group, labor_price
 from apps.workorders.text import strip_price_suffix
 
 _LEGACY_PRICE_RE = re.compile(r"\(estimasi\s+Rp\s*([\d.]+)\)\s*$", re.IGNORECASE)
@@ -72,6 +73,7 @@ def suggested_labor_lines(service_record):
             return li
         return None
 
+    price_group = job_group(work_order.vehicle, work_order)
     suggestions = []
     for line in work_order.job_lines.order_by("created_at"):
         description = strip_price_suffix(line.description)
@@ -107,7 +109,9 @@ def suggested_labor_lines(service_record):
             # 4. 21 Oct 2026 (Phase 21, Task 21.4) -- added on the WO from
             # Daftar Jasa: priced from the list for this vehicle's class
             # (or the default). Still only a suggestion; staff can edit it.
+            # 27 Dec 2026 -- in the price group of this job.
             price, price_source = line.service_item.price_for(work_order.vehicle)
+            price = labor_price(price, price_group)
             suggestions.append({
                 "description": description, "quantity": Decimal("1"),
                 "unit_price": price, "source": "price_list",
