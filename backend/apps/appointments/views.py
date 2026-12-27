@@ -7,6 +7,7 @@ from apps.core.views import TenantScopedAPIView
 from apps.customers.auth import (CustomerJWTAuthentication,
                                  IsCustomerAuthenticated)
 from apps.service.models import Vehicle
+from django.db import transaction
 from django.db.models import Count
 from rest_framework import status
 from rest_framework.response import Response
@@ -156,8 +157,21 @@ class TenantAppointmentConvertView(TenantScopedAPIView):
 
     def post(self, request, pk):
         appointment = self.get_object(pk)
+        from apps.workorders.unpaid_jobs import UnpaidJobs, clear_for_new_job
         try:
-            work_order = appointment.convert_to_work_order(received_by=request.user.full_name)
+            with transaction.atomic():
+                override = None
+                if appointment.status == "CONFIRMED":
+                    # Same rule as a new estimate or Work Order (27 Dec 2026).
+                    override = clear_for_new_job(
+                        appointment.vehicle, user=request.user, reason=request.data.get("unpaid_reason"),
+                    )
+                work_order = appointment.convert_to_work_order(received_by=request.user.full_name)
+                if override is not None:
+                    override.work_order = work_order
+                    override.save()
+        except UnpaidJobs as e:
+            return e.response()
         except ValueError as e:
             return Response({"success": False, "message": str(e)}, status=status.HTTP_400_BAD_REQUEST)
         return Response({
