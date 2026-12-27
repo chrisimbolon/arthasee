@@ -1222,6 +1222,44 @@ class WorkOrderPhoto(TenantScopedModel):
         return self.work_order.organization if self.work_order_id else None
 
 
+class UnpaidJobOverride(TenantScopedModel):
+    """
+    27 Dec 2026 — the owner let a vehicle start a new job although it still
+    owes money (see unpaid_jobs.py). Written once, never edited: who, when,
+    why, and which invoices he was looking at.
+    """
+    id         = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    vehicle    = models.ForeignKey(
+        "service.Vehicle", on_delete=models.PROTECT, related_name="unpaid_overrides", verbose_name="Kendaraan",
+    )
+    # What it was given for: an estimate, or a Work Order made without one.
+    estimate   = models.ForeignKey(
+        "estimates.Estimate", on_delete=models.SET_NULL, null=True, blank=True, related_name="unpaid_overrides",
+    )
+    work_order = models.ForeignKey(
+        WorkOrder, on_delete=models.SET_NULL, null=True, blank=True, related_name="unpaid_overrides",
+    )
+    invoice_ids     = models.JSONField(default=list, verbose_name="ID Invoice")
+    invoice_numbers = models.TextField(verbose_name="Nomor Invoice")
+    amount          = models.DecimalField(max_digits=14, decimal_places=2, verbose_name="Sisa Tagihan Saat Itu")
+    reason          = models.TextField(verbose_name="Alasan")
+    allowed_by      = models.ForeignKey(
+        "authentication.CustomUser", on_delete=models.SET_NULL, null=True, related_name="+", verbose_name="Diizinkan Oleh",
+    )
+    created_at      = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name        = "Unpaid Job Override"
+        verbose_name_plural = "Unpaid Job Overrides"
+        ordering            = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.vehicle.plate_number} — {self.invoice_numbers}"
+
+    def _resolve_organization(self):
+        return self.vehicle.organization
+
+
 class WorkOrderPhotoLink(TenantScopedModel):
     """
     13 Dec 2026 — the QR card on a Work Order: scan it with any phone
