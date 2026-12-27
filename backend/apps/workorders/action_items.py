@@ -12,6 +12,9 @@ card and the count badges on the sidebar / phone bottom bar:
   - work orders ready to close      (WorkOrder.status == "QC") — every job
     goes through QC before it can be closed (WorkOrder.close()), and Made
     does QC himself, so a WO sitting in QC is a WO waiting for him.
+  - finished jobs without an issued invoice (27 Dec 2026) — nobody can pay a
+    bill that was never made, and the vehicle can't start a new job until it
+    is (unpaid_jobs.py). Vehicles under an active contract are left out.
 
 Stok Perlu Diisi travels with it as a count only, with the exact same rule
 as GET /api/parts/restock-alerts/ (needs_restock_q), so the badge and the
@@ -103,6 +106,38 @@ def _work_orders_in_qc(org):
     return {"count": count, "results": results}
 
 
+def _finished_not_billed(org):
+    from apps.service.models import Vehicle
+
+    from .list_filters import PAYMENT_FILTERS
+    from .unpaid_jobs import UNDER_CONTRACT
+
+    waiting = (
+        WorkOrder.objects.filter(organization=org, status="DONE", service_record__isnull=False)
+        .filter(PAYMENT_FILTERS["UNBILLED"])
+        .exclude(vehicle__in=Vehicle.objects.filter(**UNDER_CONTRACT))
+    )
+    # Oldest first: the bill that has been forgotten longest.
+    rows = (
+        waiting.select_related("vehicle", "vehicle__customer", "service_record", "service_record__invoice")
+        .order_by("service_record__service_date", "sequence_number")[:RESULTS_LIMIT]
+    )
+    results = []
+    for order in rows:
+        invoice = getattr(order.service_record, "invoice", None)
+        results.append({
+            "id": str(order.id),
+            "number": order.number,
+            "vehicle_id": str(order.vehicle_id),
+            "vehicle_plate": order.vehicle.plate_number,
+            "customer_name": order.vehicle.customer.name,
+            "service_record_id": str(order.service_record_id),
+            "service_date": order.service_record.service_date,
+            "invoice_id": str(invoice.id) if invoice else None,  # a draft
+        })
+    return {"count": waiting.count(), "results": results}
+
+
 def _restock_counts(org):
     from apps.inventory.models import Part
     from apps.inventory.stock_alerts import AlertThresholds, needs_restock_q
@@ -118,11 +153,13 @@ def _restock_counts(org):
 def owner_action_items(org):
     estimates = _pending_estimates(org)
     work_orders = _work_orders_in_qc(org)
+    unbilled = _finished_not_billed(org)
     return {
-        # What the Work Order badge shows: things only the owner can move.
-        "total": estimates["count"] + work_orders["count"],
+        # What the Work Order badge shows: jobs waiting for someone to act.
+        "total": estimates["count"] + work_orders["count"] + unbilled["count"],
         "estimates_pending": estimates,
         "work_orders_ready": work_orders,
+        "jobs_unbilled": unbilled,
         "restock": _restock_counts(org),
     }
 
