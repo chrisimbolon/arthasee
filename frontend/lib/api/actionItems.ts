@@ -32,11 +32,24 @@ export interface ReadyWorkOrderItem {
   waiting_since:    string;
 }
 
+// 27 Dec 2026 — finished, but no invoice issued yet.
+export interface UnbilledJobItem {
+  id:                string;
+  number:            string;
+  vehicle_id:        string;
+  vehicle_plate:     string;
+  customer_name:     string;
+  service_record_id: string;
+  service_date:      string;
+  invoice_id:        string | null;  // a draft, when there is one
+}
+
 export interface ActionItems {
-  // Estimates waiting + WOs ready to close — the Work Order badge.
+  // Estimates waiting + WOs ready to close + jobs not billed — the Work Order badge.
   total: number;
   estimates_pending: { count: number; results: PendingEstimateItem[] };
   work_orders_ready: { count: number; results: ReadyWorkOrderItem[] };
+  jobs_unbilled:     { count: number; results: UnbilledJobItem[] };
   // Same rule as /api/parts/restock-alerts/ — the Spare Parts badge.
   restock: { count: number; out_of_stock_count: number };
 }

@@ -58,8 +58,9 @@ export const estimatesApi = {
     const { data } = await api.get(`/api/vehicles/${vehicleId}/estimates/`);
     return data.results;
   },
-  async create(vehicleId: string, diagnosisNotes?: string): Promise<Estimate> {
-    const { data } = await api.post(`/api/vehicles/${vehicleId}/estimates/`, diagnosisNotes ? { diagnosis_notes: diagnosisNotes } : {});
+  // unpaidReason: why the owner allows it although the vehicle still owes (lib/api/unpaidJobs.ts).
+  async create(vehicleId: string, unpaidReason?: string): Promise<Estimate> {
+    const { data } = await api.post(`/api/vehicles/${vehicleId}/estimates/`, unpaidReason ? { unpaid_reason: unpaidReason } : {});
     return data.estimate;
   },
   async get(id: string): Promise<Estimate> {
@@ -77,8 +78,8 @@ export const estimatesApi = {
     const { data } = await api.put(`/api/estimates/${id}/`, { odometer_km_intake: odometerKmIntake });
     return data.estimate;
   },
-  async approve(id: string): Promise<Estimate> {
-    const { data } = await api.post(`/api/estimates/${id}/approve/`);
+  async approve(id: string, unpaidReason?: string): Promise<Estimate> {
+    const { data } = await api.post(`/api/estimates/${id}/approve/`, unpaidReason ? { unpaid_reason: unpaidReason } : {});
     return data.estimate;
   },
   async reject(id: string, reason: EstimateRejectionReason, notes?: string): Promise<Estimate> {

@@ -36,8 +36,8 @@ export const staffAppointmentsApi = {
   // and staff genuinely need to see that message, not a silent
   // failure. Matches the same discipline already used for the
   // customer-facing create() call.
-  async convert(id: string): Promise<{ appointment: TenantAppointment; workOrderId: string }> {
-    const { data } = await api.post(`/api/appointments/${id}/convert/`);
+  async convert(id: string, unpaidReason?: string): Promise<{ appointment: TenantAppointment; workOrderId: string }> {
+    const { data } = await api.post(`/api/appointments/${id}/convert/`, unpaidReason ? { unpaid_reason: unpaidReason } : {});
     return { appointment: data.appointment, workOrderId: data.work_order_id };
   },
   async cancel(id: string): Promise<TenantAppointment> {

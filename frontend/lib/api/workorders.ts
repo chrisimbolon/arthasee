@@ -209,7 +209,7 @@ export const workOrdersApi = {
     const { data } = await api.get(`/api/vehicles/${vehicleId}/work-orders/`);
     return data.results;
   },
-  async create(vehicleId: string, payload: WorkOrderIntakePayload = {}): Promise<WorkOrder> {
+  async create(vehicleId: string, payload: WorkOrderIntakePayload & { unpaid_reason?: string } = {}): Promise<WorkOrder> {
     const { data } = await api.post(`/api/vehicles/${vehicleId}/work-orders/`, payload);
     return data.work_order;
   },
