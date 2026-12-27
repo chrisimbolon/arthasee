@@ -1182,6 +1182,41 @@ select.input:disabled {
   gap: 4px;
 }
 
+/* 27 Dec 2026 — bills that stop a new job (components/vehicles/UnpaidJobs). */
+.unpaid-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.unpaid-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.unpaid-items li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.unpaid-items li:last-child {
+  border-bottom: 0;
+}
+
+.unpaid-button {
+  flex-shrink: 0;
+  min-height: 40px;
+  font-size: 13px;
+}
+
 .sheet-actions {
   display: flex;
   gap: 10px;
