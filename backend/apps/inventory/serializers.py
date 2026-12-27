@@ -38,12 +38,15 @@ class PartSerializer(serializers.ModelSerializer):
     # A part still carrying the old single vehicle_brand shows it as one
     # brand-wide row with legacy=true. Fluids: always [].
     fitments = serializers.SerializerMethodField()
+    # 27 Dec 2026 — {price group id: "230000.00"}, only groups with their own
+    # price. Read-only: written through PUT /api/parts/<id>/group-prices/.
+    group_prices = serializers.SerializerMethodField()
 
     class Meta:
         model  = Part
         fields = [
             "id", "name", "sku", "unit", "current_stock", "unit_price", "cost_price", "minimum_stock",
-            "stock_alert_level", "alert_threshold", "fitments",
+            "stock_alert_level", "alert_threshold", "fitments", "group_prices",
             "item_type", "vehicle_brand", "fluid_brand", "viscosity_grade", "reorder_cadence",
             "created_at", "updated_at",
         ]
@@ -75,6 +78,9 @@ class PartSerializer(serializers.ModelSerializer):
 
     def get_fitments(self, part):
         return effective_fitments(part)
+
+    def get_group_prices(self, part):
+        return {str(row.price_group_id): str(row.price) for row in part.group_prices.all()}
 
     def validate_minimum_stock(self, value):
         # 12 Dec 2026 — a negative "Stok Min" never meant anything; the

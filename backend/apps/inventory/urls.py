@@ -2,7 +2,7 @@ from apps.purchasing.views import SupplierPartCodeListCreateView
 from django.urls import path
 
 from .views import (PartDetailView, PartHistoryView, PartListView,
-                    PartFitmentsView, PartMovementHistoryView,
+                    PartFitmentsView, PartGroupPricesView, PartMovementHistoryView,
                     PartRestockAlertsView, PartStockSummaryView,
                     PartUsageListView, StockAdjustmentListView,
                     StockOpnameSessionCompleteView,
@@ -25,6 +25,8 @@ urlpatterns = [
     path("parts/<uuid:pk>/history/", PartHistoryView.as_view(), name="part-history"),
     # 12 Dec 2026 — "Cocok untuk kendaraan" (part fitment).
     path("parts/<uuid:pk>/fitments/", PartFitmentsView.as_view(), name="part-fitments"),
+    # 27 Dec 2026 — Golongan Harga.
+    path("parts/<uuid:pk>/group-prices/", PartGroupPricesView.as_view(), name="part-group-prices"),
     path("vehicle-catalog/", VehicleCatalogView.as_view(), name="vehicle-catalog"),
     path("vehicle-catalog/models/", VehicleCatalogModelView.as_view(), name="vehicle-catalog-models"),
 

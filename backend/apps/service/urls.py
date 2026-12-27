@@ -5,7 +5,7 @@ from django.urls import path
 
 from .views import (CustomerDetailView, CustomerDirectoryView,
                     CustomerHistoryView, CustomerListView,
-                    CustomerWithVehicleView,
+                    CustomerWithVehicleView, PriceGroupListView,
                     ServiceItemDetailView, ServiceItemHistoryView,
                     ServiceItemListView, ServiceRecordListView,
                     VehicleDetailView, VehicleHistoryView, VehicleListView)
@@ -29,4 +29,7 @@ urlpatterns = [
     path("service-items/",                    ServiceItemListView.as_view(),    name="service-item-list"),
     path("service-items/<uuid:pk>/",          ServiceItemDetailView.as_view(),  name="service-item-detail"),
     path("service-items/<uuid:pk>/history/",  ServiceItemHistoryView.as_view(), name="service-item-history"),
+
+    # 27 Dec 2026 — Pengaturan -> Golongan Harga.
+    path("price-groups/", PriceGroupListView.as_view(), name="price-group-list"),
 ]

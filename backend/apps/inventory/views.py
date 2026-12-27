@@ -10,6 +10,7 @@ from rest_framework import status
 from rest_framework.response import Response
 
 from . import fitment, reports
+from .group_prices import set_group_prices
 from .models import Part, PartUsage, StockAdjustment, StockOpnameSession
 from .serializers import (PartFieldChangeSerializer, PartSerializer,
                           PartUsageSerializer, StockAdjustmentSerializer,
@@ -33,7 +34,7 @@ class PartListView(TenantScopedAPIView):
 
     def get(self, request):
         # prefetch: PartSerializer lists each part's fitment (12 Dec 2026).
-        parts = self.get_queryset().order_by("name").prefetch_related("fitments")
+        parts = self.get_queryset().order_by("name").prefetch_related("fitments", "group_prices")
         search = request.query_params.get("search")
         if search:
             parts = parts.filter(Q(name__icontains=search) | Q(sku__icontains=search))
@@ -273,6 +274,30 @@ class PartFitmentsView(TenantScopedAPIView):
         return Response({"success": True, "part": PartSerializer(part).data})
 
 
+class PartGroupPricesView(TenantScopedAPIView):
+    """
+    PUT /api/parts/<id>/group-prices/ — 27 Dec 2026, Golongan Harga. Owner only.
+    Body: {"prices": {"<price group id>": 230000, "<another>": null}}; null =
+    follow Reguler. See group_prices.py.
+    """
+    model = Part
+
+    def put(self, request, pk):
+        from apps.service.pricing import is_owner
+        part = self.get_object(pk)
+        if not is_owner(request.user, part.organization_id):
+            return Response(
+                {"success": False, "message": "Hanya pemilik bengkel yang bisa mengubah harga golongan."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        body = request.data if isinstance(request.data, dict) else {}
+        try:
+            set_group_prices(part, body.get("prices"), changed_by=request.user)
+        except ValueError as e:
+            return Response({"success": False, "message": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"success": True, "part": PartSerializer(self.get_object(pk)).data})
+
+
 class VehicleCatalogView(TenantScopedAPIView):
     """
     GET /api/vehicle-catalog/ — 12 Dec 2026. Every brand with its models
@@ -342,7 +367,7 @@ class PartRestockAlertsView(TenantScopedAPIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
         thresholds, parts = parts_needing_restock(org)
-        prefetch_related_objects(parts, "fitments")   # each part's fitment (12 Dec 2026)
+        prefetch_related_objects(parts, "fitments", "group_prices")   # each part's fitment (12 Dec 2026)
         serializer = PartSerializer(
             parts, many=True, context={"alert_thresholds": {org.id: thresholds}},
         )

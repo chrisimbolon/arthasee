@@ -10,7 +10,8 @@ from rest_framework.response import Response
 
 from .models import Estimate, EstimateLineItem
 from .pdf import build_quotation_pdf
-from .serializers import EstimateLineItemSerializer, EstimateSerializer
+from .serializers import (EstimateLineItemSerializer, EstimateSerializer,
+                          detail_payload)
 
 OPEN_STATUS = "PENDING"
 
@@ -20,7 +21,9 @@ class EstimateListView(TenantScopedAPIView):
     model = Estimate
 
     def get(self, request, vehicle_id):
-        estimates = self.get_queryset().filter(vehicle_id=vehicle_id).select_related("vehicle__customer")
+        estimates = self.get_queryset().filter(vehicle_id=vehicle_id).select_related(
+            "vehicle__customer", "price_group", "organization",
+        )
         serializer = EstimateSerializer(estimates, many=True)
         return Response({"success": True, "count": estimates.count(), "results": serializer.data})
 
@@ -106,7 +109,7 @@ class EstimateDetailView(TenantScopedAPIView):
 
     def get(self, request, pk):
         estimate = self.get_object(pk)
-        return Response({"success": True, "estimate": EstimateSerializer(estimate).data})
+        return Response({"success": True, "estimate": detail_payload(estimate, request)})
 
     def put(self, request, pk):
         estimate = self.get_object(pk)
@@ -119,7 +122,7 @@ class EstimateDetailView(TenantScopedAPIView):
         with transaction.atomic():
             # 26 Dec 2026 — save() writes the whole row: an approval on another
             # device a moment ago would otherwise be written back to PENDING.
-            estimate.lock_row("status", "work_order_id", "rejection_reason", "rejection_notes")
+            estimate.lock_row("status", "work_order_id", "rejection_reason", "rejection_notes", "price_group_id")
             if estimate.status != OPEN_STATUS:
                 return Response(
                     {"success": False, "message": "Estimasi ini sudah diputuskan — tidak bisa diubah."},
@@ -174,6 +177,23 @@ class EstimateApproveView(TenantScopedAPIView):
             return Response({"success": False, "message": str(e)}, status=status.HTTP_409_CONFLICT)
         return Response({"success": True, "estimate": EstimateSerializer(estimate).data})
 
+class EstimateRefreshPricesView(TenantScopedAPIView):
+    """
+    POST /api/estimates/<id>/refresh-prices/ — 27 Dec 2026, "Perbarui harga":
+    the customer's price group changed after this estimate was made. Any member
+    may do it: the group itself was already chosen by the owner.
+    """
+    model = Estimate
+
+    def post(self, request, pk):
+        estimate = self.get_object(pk)
+        try:
+            estimate.refresh_prices()
+        except ValueError as e:
+            return Response({"success": False, "message": str(e)}, status=status.HTTP_409_CONFLICT)
+        return Response({"success": True, "estimate": detail_payload(self.get_object(pk), request)})
+
+
 class EstimateRejectView(TenantScopedAPIView):
     """POST /api/estimates/<id>/reject/ — records why, creates nothing downstream."""
     model = Estimate
@@ -214,18 +234,40 @@ class EstimateLineItemListView(TenantScopedAPIView):
             with transaction.atomic():
                 # A line added while the estimate is being approved would be
                 # on the estimate but not on its Work Order.
-                estimate.lock_row("status")
+                estimate.lock_row("status", "price_group_id")
                 if estimate.status != OPEN_STATUS:
                     return Response(
                         {"success": False, "message": "Estimasi ini sudah diputuskan."},
                         status=status.HTTP_409_CONFLICT,
                     )
-                line = serializer.save()
+                blocked = self._below_list_price(request, estimate, serializer.validated_data)
+                if blocked is not None:
+                    return blocked
+                # The locked estimate, so the line's list price uses its real group.
+                line = serializer.save(estimate=estimate)
             return Response(
                 {"success": True, "line_item": EstimateLineItemSerializer(line).data},
                 status=status.HTTP_201_CREATED,
             )
         return Response({"success": False, "errors": serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
+
+    def _below_list_price(self, request, estimate, values):
+        """27 Dec 2026 — below the customer's price is the owner's decision."""
+        from apps.service.pricing import is_owner, quote
+        listed, _regular = quote(
+            vehicle=estimate.vehicle, group=estimate.price_group,
+            part=values.get("part"), service_item=values.get("service_item"),
+        )
+        if listed is None or values["unit_price"] >= listed or is_owner(request.user, estimate.organization_id):
+            return None
+        price = f"{listed:,.0f}".replace(",", ".")
+        return Response(
+            {"success": False, "message": (
+                f"Harga untuk pelanggan ini Rp {price}. "
+                "Hanya pemilik bengkel yang bisa memasang harga lebih rendah."
+            )},
+            status=status.HTTP_403_FORBIDDEN,
+        )
 
     def _get_estimate(self, request, estimate_id):
         user = request.user

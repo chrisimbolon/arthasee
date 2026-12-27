@@ -8,7 +8,7 @@ from apps.inventory.vehicle_catalog import BRANDS, brand_label
 from rest_framework import serializers
 
 from .models import (VEHICLE_CLASSES, Customer, CustomerFieldChange,
-                     ServiceItem, ServiceItemChange, ServiceRecord, Vehicle,
+                     PriceGroup, ServiceItem, ServiceItemChange, ServiceRecord, Vehicle,
                      VehicleFieldChange, normalise_vehicle_class)
 
 
@@ -20,13 +20,21 @@ def _user_org_ids(request):
 
 class CustomerSerializer(serializers.ModelSerializer):
     vehicle_count = serializers.IntegerField(source="vehicles.count", read_only=True)
+    # 27 Dec 2026 — Golongan Harga; null = Reguler. Who may set it, and which
+    # groups fit which customer: pricing.clean_customer_group(). A write needs
+    # context: "request", and "organization" when the customer is new.
+    price_group = serializers.PrimaryKeyRelatedField(
+        queryset=PriceGroup.objects.all(), allow_null=True, required=False,
+    )
+    price_group_name = serializers.CharField(source="price_group.name", read_only=True, default=None)
 
     class Meta:
         model  = Customer
         # email added 12 Dec 2026 (Tambah Pelanggan asks for it; service
         # reminders and the customer portal already use it, and
         # Customer.apply_edit() already tracks it).
-        fields = ["id", "name", "phone", "email", "stnk_name", "customer_type", "vehicle_count", "created_at", "updated_at"]
+        fields = ["id", "name", "phone", "email", "stnk_name", "customer_type",
+                  "price_group", "price_group_name", "vehicle_count", "created_at", "updated_at"]
         # customer_type deliberately editable, not read-only — unlike
         # vehicle_count (a derived count) or created_at, this is a
         # real classification the person creating the Customer should
@@ -34,6 +42,28 @@ class CustomerSerializer(serializers.ModelSerializer):
         # model), so omitting it entirely from a create payload still
         # behaves correctly — it's optional, not read-only.
         read_only_fields = ["id", "vehicle_count", "created_at", "updated_at"]
+
+    def validate(self, attrs):
+        from .pricing import clean_customer_group
+
+        current = self.instance.price_group if self.instance else None
+        asked = attrs.get("price_group", current)
+        if asked is None and current is None:
+            return attrs
+        request = self.context.get("request")
+        organization = self.instance.organization if self.instance else self.context.get("organization")
+        try:
+            attrs["price_group"] = clean_customer_group(
+                organization_id=organization.pk if organization else None,
+                user=request.user if request else None,
+                customer_type=attrs.get(
+                    "customer_type", self.instance.customer_type if self.instance else "INDIVIDUAL",
+                ),
+                current=current, group=asked,
+            )
+        except ValueError as e:
+            raise serializers.ValidationError({"price_group": [str(e)]})
+        return attrs
 
 class CustomerFieldChangeSerializer(serializers.ModelSerializer):
     """
@@ -392,7 +422,12 @@ class ServiceItemSerializer(serializers.ModelSerializer):
 
     def _vehicle_price(self, obj):
         vehicle = self.context.get("vehicle")
-        return None if vehicle is None else obj.price_for(vehicle)
+        if vehicle is None:
+            return None
+        # 27 Dec 2026 — context["price_group"]: that group's price (Golongan Harga).
+        from .pricing import labor_price
+        price, source = obj.price_for(vehicle)
+        return labor_price(price, self.context.get("price_group")), source
 
     def get_price_for_vehicle(self, obj):
         result = self._vehicle_price(obj)

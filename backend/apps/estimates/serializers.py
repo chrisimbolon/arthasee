@@ -3,6 +3,7 @@
 # =============================================================================
 from decimal import Decimal
 
+from apps.service.pricing import REGULAR_NAME, is_owner
 from rest_framework import serializers
 
 from .models import Estimate, EstimateLineItem
@@ -27,8 +28,9 @@ class EstimateLineItemSerializer(serializers.ModelSerializer):
 
     class Meta:
         model  = EstimateLineItem
-        fields = ["id", "estimate", "kind", "description", "quantity", "unit_price", "part", "part_name", "service_item", "subtotal", "created_at"]
-        read_only_fields = ["id", "part_name", "subtotal", "created_at"]
+        fields = ["id", "estimate", "kind", "description", "quantity", "unit_price", "part", "part_name", "service_item",
+                  "list_price", "regular_price", "subtotal", "created_at"]
+        read_only_fields = ["id", "part_name", "list_price", "regular_price", "subtotal", "created_at"]
 
     def validate_part(self, part):
         if part is None:
@@ -57,6 +59,35 @@ class EstimateLineItemSerializer(serializers.ModelSerializer):
         return attrs
 
 
+def detail_payload(estimate, request):
+    """
+    One estimate as the Estimate page needs it: the serializer plus what is
+    too expensive for a list, or only for the owner (27 Dec 2026).
+    """
+    data = dict(EstimateSerializer(estimate).data)
+
+    data["price_change"] = None
+    if estimate.price_group_changed():
+        current = estimate.current_price_group()
+        shown = estimate.organization.show_price_group
+        data["price_change"] = {
+            "from": data["price_group_name"],
+            "to": (current.name if current else REGULAR_NAME) if shown else None,
+            "total": f"{estimate.total_after_refresh():.2f}",
+        }
+
+    # Pak Made: only the owner sees the profit. Parts without a cost yet (never
+    # received through a GRN) are counted, not guessed.
+    data["parts_profit"] = None
+    if is_owner(request.user, estimate.organization_id):
+        parts = [li for li in estimate.line_items.select_related("part") if li.part_id]
+        known = [li for li in parts if li.part.cost_price > 0]
+        if parts:
+            profit = sum((li.quantity * (li.unit_price - li.part.cost_price) for li in known), Decimal("0"))
+            data["parts_profit"] = {"amount": f"{profit:.2f}", "without_cost": len(parts) - len(known)}
+    return data
+
+
 class EstimateSerializer(serializers.ModelSerializer):
     line_items      = EstimateLineItemSerializer(many=True, read_only=True)
     vehicle_plate    = serializers.CharField(source="vehicle.plate_number", read_only=True)
@@ -72,6 +103,9 @@ class EstimateSerializer(serializers.ModelSerializer):
     last_service_odometer_km = serializers.IntegerField(
         source="vehicle.last_service_odometer_km", read_only=True, default=None,
     )
+    # 27 Dec 2026 — Golongan Harga. The name is what the page shows: null when
+    # the shop switched it off in Pengaturan.
+    price_group_name = serializers.SerializerMethodField()
 
     class Meta:
         model  = Estimate
@@ -80,16 +114,21 @@ class EstimateSerializer(serializers.ModelSerializer):
             "number", "sequence_number", "status",
             "diagnosis_notes", "odometer_km_intake", "last_service_odometer_km",
             "rejection_reason", "rejection_notes",
-            "work_order", "line_items", "total",
+            "work_order", "line_items", "total", "price_group", "price_group_name",
             "created_by", "created_by_name", "created_at", "updated_at",
         ]
         read_only_fields = [
             "id", "vehicle_plate", "customer_name", "number", "sequence_number", "status",
             "last_service_odometer_km",
             "rejection_reason", "rejection_notes",
-            "work_order", "line_items", "total",
+            "work_order", "line_items", "total", "price_group", "price_group_name",
             "created_by", "created_by_name", "created_at", "updated_at",
         ]
+
+    def get_price_group_name(self, obj):
+        if not obj.organization.show_price_group:
+            return None
+        return obj.price_group.name if obj.price_group else REGULAR_NAME
 
     def get_total(self, obj):
         return sum((li.subtotal for li in obj.line_items.all()), Decimal("0"))

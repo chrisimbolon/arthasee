@@ -3,15 +3,16 @@
 # =============================================================================
 from apps.core.views import TenantScopedAPIView
 from django.db import transaction
-from django.db.models import Prefetch, ProtectedError
+from django.db.models import Count, Prefetch, ProtectedError
 from rest_framework import status
 from rest_framework.response import Response
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 
 from .models import (VEHICLE_CLASSES, Customer, CustomerFieldChange,
-                     ServiceItem, ServiceRecord, Vehicle, VehicleFieldChange,
+                     PriceGroup, ServiceItem, ServiceRecord, Vehicle, VehicleFieldChange,
                      normalise_vehicle_class)
+from .pricing import in_use_ids, save_price_groups
 from .serializers import (CustomerFieldChangeSerializer, CustomerSerializer,
                           ServiceItemChangeSerializer, ServiceItemSerializer,
                           DirectoryCustomerSerializer,
@@ -34,7 +35,7 @@ class CustomerListView(TenantScopedAPIView):
     model = Customer
 
     def get(self, request):
-        customers = self.get_queryset().order_by("name")
+        customers = self.get_queryset().order_by("name").select_related("price_group")
         search = request.query_params.get("search")
         if search:
             customers = customers.filter(name__icontains=search)
@@ -51,7 +52,7 @@ class CustomerListView(TenantScopedAPIView):
                 {"success": False, "message": "Anda belum tergabung dalam bengkel manapun."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        serializer = CustomerSerializer(data=request.data)
+        serializer = CustomerSerializer(data=request.data, context={"request": request, "organization": org})
         if serializer.is_valid():
             customer = serializer.save(organization=org)
             return Response(
@@ -120,7 +121,9 @@ class CustomerWithVehicleView(TenantScopedAPIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        customer_serializer = CustomerSerializer(data=customer_data)
+        customer_serializer = CustomerSerializer(
+            data=customer_data, context={"request": request, "organization": org},
+        )
         if not customer_serializer.is_valid():
             return Response({"success": False, "errors": {"customer": customer_serializer.errors}},
                             status=status.HTTP_400_BAD_REQUEST)
@@ -165,7 +168,7 @@ class CustomerDetailView(TenantScopedAPIView):
         # only ever contains this serializer's own real writable
         # field names (name/phone/stnk_name/customer_type) — never
         # an unknown key apply_edit() would reject.
-        serializer = CustomerSerializer(customer, data=request.data, partial=True)
+        serializer = CustomerSerializer(customer, data=request.data, partial=True, context={"request": request})
         if serializer.is_valid():
             customer.apply_edit(changed_by=request.user, **serializer.validated_data)
             return Response({"success": True, "customer": CustomerSerializer(customer).data})
@@ -342,7 +345,7 @@ def _acting_membership(request):
     )
 
 
-def _owner_only(membership):
+def _owner_only(membership, message="Hanya pemilik bengkel yang bisa mengubah Daftar Jasa."):
     if membership is None:
         return Response(
             {"success": False, "message": "Anda belum tergabung dalam bengkel manapun."},
@@ -350,7 +353,7 @@ def _owner_only(membership):
         )
     if membership.role != "owner":
         return Response(
-            {"success": False, "message": "Hanya pemilik bengkel yang bisa mengubah Daftar Jasa."},
+            {"success": False, "message": message},
             status=status.HTTP_403_FORBIDDEN,
         )
     return None
@@ -397,11 +400,31 @@ class ServiceItemListView(TenantScopedAPIView):
                     status=status.HTTP_404_NOT_FOUND,
                 )
 
+        # 27 Dec 2026 — ?price_group=<id> with ?vehicle=: that group's price
+        # (Golongan Harga). Sent by the estimate and the draft invoice, which
+        # know which group their job uses.
+        price_group = None
+        price_group_id = request.query_params.get("price_group")
+        if vehicle is not None and price_group_id:
+            try:
+                price_group = PriceGroup.objects.filter(
+                    pk=price_group_id, organization_id=vehicle.organization_id,
+                ).first()
+            except (DjangoValidationError, ValueError):
+                price_group = None
+            if price_group is None:
+                return Response(
+                    {"success": False, "message": "Golongan harga tidak ditemukan."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+
         membership = _acting_membership(request)
         return Response({
             "success": True,
             "count": items.count(),
-            "results": ServiceItemSerializer(items, many=True, context={"vehicle": vehicle}).data,
+            "results": ServiceItemSerializer(
+                items, many=True, context={"vehicle": vehicle, "price_group": price_group},
+            ).data,
             "vehicle_classes": VEHICLE_CLASSES,
             "vehicle_class": normalise_vehicle_class(vehicle.body_style) if vehicle else None,
             "can_edit": bool(membership and membership.role == "owner"),
@@ -452,6 +475,54 @@ class ServiceItemDetailView(TenantScopedAPIView):
             return Response({"success": False, "message": str(e)}, status=status.HTTP_400_BAD_REQUEST)
         item.refresh_from_db()
         return Response({"success": True, "service_item": ServiceItemSerializer(item).data})
+
+
+class PriceGroupListView(TenantScopedAPIView):
+    """
+    GET /api/price-groups/ — 27 Dec 2026, Golongan Harga. Any member.
+    PUT /api/price-groups/ — the owner saves the whole page at once:
+        {"show_on_estimate": true,
+         "groups": [{"id": "...", "name": "Teman", "customer_type": "INDIVIDUAL",
+                     "labor_percent": -10, "is_active": true}, ...]}
+        No id = new; a group left out is deleted. See pricing.save_price_groups().
+    """
+    model = PriceGroup
+
+    def _payload(self, membership):
+        org = membership.organization
+        used = in_use_ids(org)
+        groups = PriceGroup.objects.filter(organization=org).annotate(customer_count=Count("customers"))
+        return {
+            "success": True,
+            "show_on_estimate": org.show_price_group,
+            "can_edit": membership.role == "owner",
+            "groups": [{
+                "id": str(g.pk), "name": g.name, "customer_type": g.customer_type,
+                "labor_percent": g.labor_percent, "is_active": g.is_active,
+                "customer_count": g.customer_count, "in_use": g.pk in used,
+            } for g in groups],
+        }
+
+    def get(self, request):
+        membership = _acting_membership(request)
+        if membership is None:
+            return _owner_only(membership)
+        return Response(self._payload(membership))
+
+    def put(self, request):
+        membership = _acting_membership(request)
+        blocked = _owner_only(membership, "Hanya pemilik bengkel yang bisa mengubah golongan harga.")
+        if blocked is not None:
+            return blocked
+        body = request.data if isinstance(request.data, dict) else {}
+        try:
+            save_price_groups(
+                membership.organization, groups=body.get("groups"),
+                show_on_estimate=body.get("show_on_estimate"),
+            )
+        except ValueError as e:
+            return Response({"success": False, "message": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(self._payload(_acting_membership(request)))
 
 
 class ServiceItemHistoryView(TenantScopedAPIView):
