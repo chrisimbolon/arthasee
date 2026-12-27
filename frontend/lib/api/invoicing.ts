@@ -52,6 +52,9 @@ export interface Invoice {
   // and any new invoice where a due date genuinely wasn't discussed
   // at intake, both have this as null, honestly.
   due_date:                string | null;
+  // 27 Dec 2026 — part id -> price agreed on the estimate. Only sent for one
+  // DRAFT invoice (GET /api/invoices/<id>/), never in lists.
+  agreed_part_prices?:     Record<string, string>;
   // A real, derived field from the backend (Invoice.is_overdue,
   // models.py) -- never settable, never stored independently of
   // due_date/status. True only when due_date is set, has passed, AND

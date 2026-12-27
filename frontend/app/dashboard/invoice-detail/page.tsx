@@ -274,6 +274,7 @@ function DraftPartEditor({ invoice, onUpdated, onPendingChange }: {
 
   const selected = catalog.find((p) => p.id === partId) ?? null;
   const selectedCost = selected && Number(selected.cost_price) > 0 ? Number(selected.cost_price) : null;
+  const agreedPrice = invoice.agreed_part_prices?.[partId] ?? null;
 
   const run = async (action: () => Promise<unknown>, fallback: string): Promise<boolean> => {
     setBusy(true); setError(null); setBlocked(null);
@@ -298,7 +299,8 @@ function DraftPartEditor({ invoice, onUpdated, onPendingChange }: {
   const choosePart = (id: string) => {
     setPartId(id);
     const p = catalog.find((c) => c.id === id);
-    setPrice(p ? String(Math.round(Number(p.unit_price))) : "");
+    // 27 Dec 2026 — the price agreed on the estimate comes before the normal one.
+    setPrice(p ? String(Math.round(Number(invoice.agreed_part_prices?.[p.id] ?? p.unit_price))) : "");
   };
 
   const addPart = async () => {
@@ -410,6 +412,9 @@ function DraftPartEditor({ invoice, onUpdated, onPendingChange }: {
           {busy ? <Loader2 size={13} style={{ animation: "spin 1s linear infinite" }} /> : <Plus size={13} />} Tambah
         </button>
       </div>
+      {agreedPrice !== null && price !== "" && Number(price) === Math.round(Number(agreedPrice)) && (
+        <div style={{ fontSize: 11.5, color: "var(--steel)", marginTop: 6 }}>Harga dari estimasi yang disetujui pelanggan</div>
+      )}
       {selectedCost !== null && price !== "" && Number(price) <= selectedCost && (
         <div style={{ fontSize: 12, color: "var(--danger)", marginTop: 6 }}>
           Harga di bawah atau sama dengan HPP ({money(selectedCost)}) — bengkel tidak akan untung dari part ini.
