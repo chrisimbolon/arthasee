@@ -2,7 +2,10 @@
 // =============================================================================
 // === frontend/app/dashboard/appointments/page.tsx ===
 // =============================================================================
+import { sheetErrorFrom } from "@/components/ui/Sheet";
+import { UnpaidJobsSheet } from "@/components/vehicles/UnpaidJobs";
 import { staffAppointmentsApi, TenantAppointment } from "@/lib/api/staffAppointments";
+import { unpaidJobsFromError, UnpaidJobsReport } from "@/lib/api/unpaidJobs";
 import { Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -24,14 +27,23 @@ export default function AppointmentsPage() {
     load().finally(() => setLoading(false));
   }, []);
 
+  const [unpaid, setUnpaid] = useState<{ id: string; report: UnpaidJobsReport } | null>(null);
+
+  const convert = async (id: string, unpaidReason?: string) => {
+    const { workOrderId } = await staffAppointmentsApi.convert(id, unpaidReason);
+    setUnpaid(null);
+    setConvertedWorkOrderId(workOrderId);
+    await load();
+  };
+
   const handleConvert = async (id: string) => {
     setActioningId(id); setError(null); setConvertedWorkOrderId(null);
     try {
-      const { workOrderId } = await staffAppointmentsApi.convert(id);
-      setConvertedWorkOrderId(workOrderId);
-      await load();
+      await convert(id);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal mengonversi janji temu.");
+      const report = unpaidJobsFromError(err);
+      if (report) setUnpaid({ id, report });
+      else setError(sheetErrorFrom(err, "Gagal mengonversi janji temu.").lines[0]);
     } finally {
       setActioningId(null);
     }
@@ -68,6 +80,13 @@ export default function AppointmentsPage() {
             Lihat Work Order →
           </Link>
         </div>
+      )}
+
+      {unpaid && (
+        <UnpaidJobsSheet
+          report={unpaid.report} action="buat work order"
+          onAllow={(reason) => convert(unpaid.id, reason)} onClose={() => setUnpaid(null)}
+        />
       )}
 
       <div className="card">

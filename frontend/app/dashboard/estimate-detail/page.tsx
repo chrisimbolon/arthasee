@@ -8,6 +8,8 @@
 import { useActionItems } from "@/components/layout/ActionItemsContext";
 import ReadinessBlockNotice from "@/components/readiness/ReadinessBlockNotice";
 import Sheet, { SheetError, sheetErrorFrom, SheetErrorValue } from "@/components/ui/Sheet";
+import { UnpaidJobsSheet } from "@/components/vehicles/UnpaidJobs";
+import { unpaidJobsFromError, UnpaidJobsReport } from "@/lib/api/unpaidJobs";
 import {
   Estimate, EstimateLineKind, EstimateRejectionReason, estimateLineItemsApi, estimatesApi,
 } from "@/lib/api/estimates";
@@ -503,6 +505,7 @@ function EstimateDetailContent() {
   // takes the parts out of stock, and can't be undone.
   const [confirmApprove, setConfirmApprove] = useState(false);
   const [approveError, setApproveError] = useState<SheetErrorValue | null>(null);
+  const [unpaid, setUnpaid] = useState<UnpaidJobsReport | null>(null);
   const odometerRef = useRef<FieldCardHandle>(null);
   const diagnosisRef = useRef<FieldCardHandle>(null);
 
@@ -551,15 +554,22 @@ function EstimateDetailContent() {
     setConfirmApprove(true);
   };
 
+  const approve = async (unpaidReason?: string) => {
+    await estimatesApi.approve(estimateId, unpaidReason);
+    setConfirmApprove(false);
+    setUnpaid(null);
+    load();
+    void refreshActionItems(true);
+  };
+
   const handleApprove = async () => {
     if (busy) return;
     setBusy(true); setApproveError(null); setBlocked(null);
     try {
-      await estimatesApi.approve(estimateId);
-      setConfirmApprove(false);
-      load();
-      void refreshActionItems(true);
+      await approve();
     } catch (err) {
+      const report = unpaidJobsFromError(err);
+      if (report) { setConfirmApprove(false); setUnpaid(report); return; }
       // 20 Sep 2026 — approval is a readiness-gated action (creating an estimate is
       // deliberately not). The gate's `message` is only a generic summary sentence;
       // the specific reasons live in `blocks`, so show those — in the sheet, and
@@ -735,6 +745,8 @@ function EstimateDetailContent() {
             </div>
           </div>
         )}
+
+        {unpaid && <UnpaidJobsSheet report={unpaid} action="setujui" onAllow={approve} onClose={() => setUnpaid(null)} />}
 
         {confirmApprove && (
           <Sheet

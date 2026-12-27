@@ -59,7 +59,10 @@
 // this page doesn't need to own.
 // =============================================================================
 import VehiclePhotoGallery from "@/components/photos/VehiclePhotoGallery";
+import { sheetErrorFrom } from "@/components/ui/Sheet";
+import { UnpaidJobsNotice, UnpaidJobsSheet } from "@/components/vehicles/UnpaidJobs";
 import { EstimateStatus, EstimateSummary, estimatesApi } from "@/lib/api/estimates";
+import { unpaidJobsFromError, UnpaidJobsReport } from "@/lib/api/unpaidJobs";
 import { LaborLinePayload, invoicesApi } from "@/lib/api/invoicing";
 import { IncomingLetter, lettersApi } from "@/lib/api/letters";
 import { ServiceRecord, VEHICLE_CLASSES, Vehicle, VehicleEditPayload, VehicleFieldChange, isVehicleClass, vehiclesApi } from "@/lib/api/service";
@@ -550,6 +553,8 @@ function WorkOrdersSection({
   const [orders, setOrders] = useState<WorkOrderSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [unpaid, setUnpaid] = useState<UnpaidJobsReport | null>(null);
   const [showHistory, setShowHistory] = useState(false);
 
   const load = () => workOrdersApi.list(vehicleId).then(setOrders).finally(() => setLoading(false));
@@ -563,13 +568,21 @@ function WorkOrdersSection({
   }, [orders]);
 
   const createAndOpen = async () => {
-    setCreating(true);
+    setCreating(true); setCreateError(null);
     try {
-      const wo = await workOrdersApi.create(vehicleId);
-      router.push(`/dashboard/work-order-detail?id=${wo.id}`);
+      await create();
+    } catch (err) {
+      const report = unpaidJobsFromError(err);
+      if (report) setUnpaid(report);
+      else setCreateError(sheetErrorFrom(err, "Gagal membuat work order.").lines[0]);
     } finally {
       setCreating(false);
     }
+  };
+
+  const create = async (unpaidReason?: string) => {
+    const made = await workOrdersApi.create(vehicleId, unpaidReason ? { unpaid_reason: unpaidReason } : {});
+    router.push(`/dashboard/work-order-detail?id=${made.id}`);
   };
 
   // DONE orders are deliberately excluded here entirely, not just
@@ -602,6 +615,8 @@ function WorkOrdersSection({
           {creating ? <Loader2 size={15} style={{ animation: "spin 1s linear infinite" }} /> : <><Plus size={16} /> Buat Work Order</>}
         </button>
       </div>
+      {createError && <p role="alert" style={{ color: "var(--danger)", fontSize: 13.5, margin: "0 0 12px" }}>{createError}</p>}
+      {unpaid && <UnpaidJobsSheet report={unpaid} action="buat work order" onAllow={create} onClose={() => setUnpaid(null)} />}
 
       {loading ? (
         <div style={{ color: "var(--steel)", fontSize: 13.5 }}><Loader2 size={14} style={{ animation: "spin 1s linear infinite" }} /></div>
@@ -658,6 +673,8 @@ function EstimatesSection({
   const [estimates, setEstimates] = useState<EstimateSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [unpaid, setUnpaid] = useState<UnpaidJobsReport | null>(null);
   const [showHistory, setShowHistory] = useState(false);
 
   const load = () => estimatesApi.list(vehicleId).then(setEstimates).finally(() => setLoading(false));
@@ -672,13 +689,21 @@ function EstimatesSection({
   }, [estimates]);
 
   const createDraft = async () => {
-    setCreating(true);
+    setCreating(true); setCreateError(null);
     try {
-      const est = await estimatesApi.create(vehicleId);
-      router.push(`/dashboard/estimate-detail?id=${est.id}`);
+      await create();
+    } catch (err) {
+      const report = unpaidJobsFromError(err);
+      if (report) setUnpaid(report);
+      else setCreateError(sheetErrorFrom(err, "Gagal membuat estimasi.").lines[0]);
     } finally {
       setCreating(false);
     }
+  };
+
+  const create = async (unpaidReason?: string) => {
+    const made = await estimatesApi.create(vehicleId, unpaidReason);
+    router.push(`/dashboard/estimate-detail?id=${made.id}`);
   };
 
   const history = estimates.filter((e) => e.status !== "PENDING");
@@ -699,6 +724,8 @@ function EstimatesSection({
           {creating ? <Loader2 size={15} style={{ animation: "spin 1s linear infinite" }} /> : <><Plus size={16} /> Buat Estimasi</>}
         </button>
       </div>
+      {createError && <p role="alert" style={{ color: "var(--danger)", fontSize: 13.5, margin: "0 0 12px" }}>{createError}</p>}
+      {unpaid && <UnpaidJobsSheet report={unpaid} action="buat estimasi" onAllow={create} onClose={() => setUnpaid(null)} />}
 
       {loading ? (
         <div style={{ color: "var(--steel)", fontSize: 13.5 }}><Loader2 size={14} style={{ animation: "spin 1s linear infinite" }} /></div>
@@ -968,6 +995,17 @@ function VehicleDetailContent() {
     if (vehicleId) load();
   }, [vehicleId]);
 
+  // 27 Dec 2026 — "Buat Invoice" from elsewhere (?tagih=<service record>)
+  // opens the invoice form here, once.
+  const billRecordId = searchParams.get("tagih");
+  useEffect(() => {
+    if (!vehicle || vehicle.id !== vehicleId || !billRecordId) return;
+    const record = vehicle.service_records?.find((r) => r.id === billRecordId);
+    if (record && !record.invoice_id) setInvoicingRecord(record);
+    router.replace(`/dashboard/vehicle-detail?id=${vehicleId}`, { scroll: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vehicle, billRecordId]);
+
   if (!vehicleId) {
     return <div style={{ color: "var(--danger)" }}>Kendaraan tidak ditemukan — tidak ada ID yang diberikan.</div>;
   }
@@ -1030,6 +1068,8 @@ function VehicleDetailContent() {
       <VehicleEditCard vehicle={vehicle} onSaved={load} />
 
       <VehicleHistorySection vehicleId={vehicle.id} />
+
+      <UnpaidJobsNotice vehicleId={vehicle.id} />
 
       <EstimatesSection
         vehicleId={vehicle.id}
