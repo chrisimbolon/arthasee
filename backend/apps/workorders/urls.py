@@ -14,6 +14,7 @@ from .photo_views import (MechanicPhotoDeleteView, MechanicWorkOrderPhotosView,
                           WorkOrderPhotoListView, WorkOrderPhotoZipView)
 from .views import (ActiveJobsView, DashboardSummaryView, MechanicDetailView,
                     MechanicListView, MechanicMonthlyProgressView,
+                    VehicleUnpaidJobsView,
                     WorkOrderCancelView, WorkOrderCloseView,
                     WorkOrderDetailView, WorkOrderFilterOptionsView,
                     WorkOrderJobLineAssignStageView,
@@ -27,6 +28,7 @@ from .views import (ActiveJobsView, DashboardSummaryView, MechanicDetailView,
 
 urlpatterns = [
     path("vehicles/<uuid:vehicle_id>/work-orders/", WorkOrderListView.as_view(), name="work-order-list"),
+    path("vehicles/<uuid:vehicle_id>/unpaid-jobs/", VehicleUnpaidJobsView.as_view(), name="vehicle-unpaid-jobs"),
 
     # 16 Sep 2026 — real, previously-missing global work order master
     # list ("Pekerjaan Aktif" broadened into a full historical+active

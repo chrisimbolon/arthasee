@@ -5,6 +5,7 @@ from datetime import date, timedelta
 
 from apps.accounting.services.readiness import readiness_block_response
 from apps.core.views import TenantScopedAPIView
+from apps.service.models import Vehicle
 from django.db import transaction
 from django.db.models import Count, Q
 from django.http import HttpResponse
@@ -20,6 +21,8 @@ from .serializers import (MechanicSerializer, WorkOrderJobLineSerializer,
                           WorkOrderListSerializer,
                           WorkOrderMaterialLineSerializer, WorkOrderSerializer,
                           WorkOrderStageSerializer)
+
+from .unpaid_jobs import UnpaidJobs, clear_for_new_job, past_overrides, report_for
 
 # Statuses a WorkOrder can still be actively edited in — once it's
 # DONE or CANCELLED, it's frozen, matching ServiceRecord's own
@@ -78,8 +81,20 @@ class WorkOrderListView(TenantScopedAPIView):
             # method in its own transaction automatically, which
             # accidentally hid the exact gap a real HTTP request
             # (running with no implicit transaction) exposed immediately.
-            with transaction.atomic():
-                order = serializer.save(created_by=request.user)
+            try:
+                with transaction.atomic():
+                    # Pak Made, 27 Dec 2026: no new job while the last one
+                    # is not paid (unpaid_jobs.py).
+                    override = clear_for_new_job(
+                        serializer.validated_data["vehicle"], user=request.user,
+                        reason=request.data.get("unpaid_reason"),
+                    )
+                    order = serializer.save(created_by=request.user)
+                    if override is not None:
+                        override.work_order = order
+                        override.save()
+            except UnpaidJobs as e:
+                return e.response()
             return Response(
                 {"success": True, "work_order": WorkOrderSerializer(order).data},
                 status=status.HTTP_201_CREATED,
@@ -190,6 +205,20 @@ class WorkOrderMasterListView(TenantScopedAPIView):
             # Annotated by get(); 0 for a WO serialized on its own.
             "photo_count": getattr(wo, "photo_count", 0),
         }
+
+
+class VehicleUnpaidJobsView(TenantScopedAPIView):
+    """
+    GET /api/vehicles/<vehicle_id>/unpaid-jobs/ — what is still open on this
+    vehicle, whether that stops a new job, and what the owner allowed before.
+    """
+    model = Vehicle
+
+    def get(self, request, vehicle_id):
+        vehicle = self.get_object(vehicle_id)
+        return Response({
+            "success": True, **report_for(vehicle, request.user), "past_overrides": past_overrides(vehicle),
+        })
 
 
 class WorkOrderFilterOptionsView(TenantScopedAPIView):
