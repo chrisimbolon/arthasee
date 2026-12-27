@@ -590,13 +590,19 @@ class WorkOrder(TenantScopedModel):
             # WorkOrderMaterialLine.unit_price_at_time itself, and every
             # WIP/COGS posting that depends on it, is completely
             # untouched by this change.
+            # 27 Dec 2026 — the price agreed on the estimate comes first; the
+            # normal selling price is only for parts without one.
+            from apps.workorders.agreed_prices import agreed_material_prices
+            agreed = agreed_material_prices(self, material_lines)
             PartUsage.objects.bulk_create([
                 PartUsage(
                     organization=self.organization,
                     service_record=record,
                     part=line.part,
                     quantity=line.quantity,
-                    unit_price_at_time=line.part.unit_price,
+                    unit_price_at_time=(
+                        line.part.unit_price if agreed[line.id] is None else agreed[line.id]
+                    ),
                 )
                 for line in material_lines
             ])
@@ -1035,6 +1041,15 @@ class WorkOrderMaterialLine(TenantScopedModel):
     part        = models.ForeignKey(Part, on_delete=models.PROTECT, related_name="work_order_material_lines", verbose_name="Part")
     quantity    = models.DecimalField(max_digits=10, decimal_places=2, verbose_name="Jumlah")
     unit_price_at_time = models.DecimalField(max_digits=12, decimal_places=2, verbose_name="Harga Saat Digunakan")
+    # 27 Dec 2026 — which approved EstimateLineItem this part came from, set
+    # once by Estimate.approve(), as on WorkOrderJobLine. close() uses it to
+    # bill the price the customer agreed to (agreed_prices.py). Never in the
+    # API: no price on a WO.
+    estimate_line_item = models.ForeignKey(
+        "estimates.EstimateLineItem", on_delete=models.SET_NULL, null=True, blank=True,
+        editable=False, related_name="work_order_material_lines",
+        verbose_name="Baris Estimasi Asal",
+    )
     created_at  = models.DateTimeField(auto_now_add=True)
 
     class Meta:
