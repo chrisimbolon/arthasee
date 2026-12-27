@@ -6,7 +6,7 @@
 // wants to ACT from his phone, not only look). Lists what is waiting for the
 // owner — estimates to approve, WOs in QC ready to close — each with its
 // button. Renders nothing when nothing is waiting, so most days the page
-// stays calm.
+// stays calm. 27 Dec 2026: finished jobs without an issued invoice too.
 //
 // Every button asks once more in a small sheet (components/ui/Sheet) before anything happens
 // (agreed: one stray tap must never approve or close). The sheet shows what
@@ -16,9 +16,12 @@
 // period); their messages are shown as-is in the sheet.
 import { useActionItems } from "@/components/layout/ActionItemsContext";
 import Sheet, { sheetErrorFrom as errorText, SheetError } from "@/components/ui/Sheet";
+import { UnpaidJobsSheet } from "@/components/vehicles/UnpaidJobs";
 import { PendingEstimateItem, ReadyWorkOrderItem } from "@/lib/api/actionItems";
 import { estimatesApi } from "@/lib/api/estimates";
+import { unpaidJobsFromError, UnpaidJobsReport } from "@/lib/api/unpaidJobs";
 import { workOrdersApi } from "@/lib/api/workorders";
+import { formatDateID } from "@/lib/format";
 import { AlertTriangle, CheckCircle2, ChevronRight, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -56,12 +59,14 @@ export default function ActionItemsCard() {
 
   const estimates = data?.estimates_pending;
   const orders = data?.work_orders_ready;
+  const unbilled = data?.jobs_unbilled;
   const total = data?.total ?? 0;
 
   if (!data || (total === 0 && !done)) return null;
 
   const moreEstimates = (estimates?.count ?? 0) - (estimates?.results.length ?? 0);
   const moreOrders = (orders?.count ?? 0) - (orders?.results.length ?? 0);
+  const moreUnbilled = (unbilled?.count ?? 0) - (unbilled?.results.length ?? 0);
 
   return (
     <section className="card rk-actions" aria-labelledby="rk-actions-title">
@@ -115,14 +120,34 @@ export default function ActionItemsCard() {
             )}
           </div>
         ))}
+        {unbilled?.results.map((u) => {
+          const href = u.invoice_id
+            ? `/dashboard/invoice-detail?id=${u.invoice_id}`
+            : `/dashboard/vehicle-detail?id=${u.vehicle_id}&tagih=${u.service_record_id}`;
+          return (
+            <div key={`u-${u.id}`} className="rk-actions-row">
+              <Link href={href} className="rk-actions-text">
+                <span className="rk-actions-title">Selesai, belum ditagih <span className="mono">WO #{u.number}</span></span>
+                <span className="rk-actions-sub mono">{u.vehicle_plate} · {formatDateID(u.service_date)}</span>
+                <span className="rk-actions-sub">{u.customer_name}{u.invoice_id ? " · invoice masih draf" : ""}</span>
+              </Link>
+              <Link href={href} className="btn-ghost rk-actions-btn">{u.invoice_id ? "Buka Draf" : "Buat Invoice"}</Link>
+            </div>
+          );
+        })}
       </div>
 
-      {(moreEstimates > 0 || moreOrders > 0) && (
+      {(moreEstimates > 0 || moreOrders > 0 || moreUnbilled > 0) && (
         <p className="rk-actions-more">
           {moreEstimates > 0 && <>+{moreEstimates} estimasi lain menunggu. </>}
           {moreOrders > 0 && (
             <Link href="/dashboard/active-jobs" style={{ color: "var(--rust)", fontWeight: 600 }}>
               +{moreOrders} WO lain siap ditutup →
+            </Link>
+          )}{" "}
+          {moreUnbilled > 0 && (
+            <Link href="/dashboard/active-jobs?status=DONE&bayar=UNBILLED" style={{ color: "var(--rust)", fontWeight: 600 }}>
+              +{moreUnbilled} WO lain belum ditagih →
             </Link>
           )}
         </p>
@@ -151,12 +176,22 @@ function ConfirmSheet({ pending, onCancel, onDone }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ headline: string; lines: string[] } | null>(null);
   const busyRef = useRef(false);
+  const [unpaid, setUnpaid] = useState<UnpaidJobsReport | null>(null);
 
   const isEstimate = pending.kind === "estimate";
   const item = pending.item;
   const detailHref = isEstimate
     ? `/dashboard/estimate-detail?id=${item.id}`
     : `/dashboard/work-order-detail?id=${item.id}`;
+
+  const approveEstimate = async (unpaidReason?: string) => {
+    const estimate = await estimatesApi.approve(item.id, unpaidReason);
+    onDone({
+      text: `Estimasi #${item.number} disetujui — Work Order sudah dibuat.`,
+      href: estimate?.work_order ? `/dashboard/work-order-detail?id=${estimate.work_order}` : undefined,
+      linkText: "Buka WO",
+    });
+  };
 
   const run = async () => {
     if (busyRef.current) return;   // a double tap must not send twice
@@ -165,12 +200,7 @@ function ConfirmSheet({ pending, onCancel, onDone }: {
     setError(null);
     try {
       if (pending.kind === "estimate") {
-        const estimate = await estimatesApi.approve(pending.item.id);
-        onDone({
-          text: `Estimasi #${pending.item.number} disetujui — Work Order sudah dibuat.`,
-          href: estimate?.work_order ? `/dashboard/work-order-detail?id=${estimate.work_order}` : undefined,
-          linkText: "Buka WO",
-        });
+        await approveEstimate();
       } else {
         await workOrdersApi.close(pending.item.id, localISODate());
         onDone({
@@ -180,6 +210,7 @@ function ConfirmSheet({ pending, onCancel, onDone }: {
         });
       }
     } catch (err) {
+      setUnpaid(unpaidJobsFromError(err));
       setError(errorText(err, isEstimate ? "Estimasi belum dapat disetujui." : "Work order belum dapat ditutup."));
       busyRef.current = false;
       setBusy(false);
@@ -187,6 +218,8 @@ function ConfirmSheet({ pending, onCancel, onDone }: {
   };
 
   const zeroEstimate = pending.kind === "estimate" && Number(pending.item.total) === 0;
+
+  if (unpaid) return <UnpaidJobsSheet report={unpaid} action="setujui" onAllow={approveEstimate} onClose={onCancel} />;
 
   return (
     <Sheet
