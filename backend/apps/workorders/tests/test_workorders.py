@@ -21,6 +21,7 @@ from rest_framework.test import APITestCase, APITransactionTestCase
 
 from ..models import (Mechanic, WorkOrder, WorkOrderJobLine,
                      WorkOrderMaterialLine, WorkOrderStage)
+from .billing_helpers import settle
 
 
 class WorkOrderAPITestBase(APITestCase):
@@ -181,7 +182,7 @@ class WorkOrderVehicleLockGuardTests(WorkOrderAPITestBase):
     def test_can_create_work_order_after_the_previous_one_is_done(self):
         done_wo = WorkOrder.objects.create(organization=self.org, vehicle=self.vehicle)
         self._ready_to_close(done_wo)
-        done_wo.close(closed_by=self.owner)
+        settle(done_wo.close(closed_by=self.owner))
         resp = self.client.post(f"/api/vehicles/{self.vehicle.id}/work-orders/", {}, format="json")
         self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
 
@@ -217,7 +218,7 @@ class WorkOrderVehicleLockGuardTests(WorkOrderAPITestBase):
         estimate = Estimate.objects.create(organization=self.org, vehicle=self.vehicle)
         work_order = estimate.approve(approved_by=self.owner)
         self._ready_to_close(work_order)
-        work_order.close(closed_by=self.owner)
+        settle(work_order.close(closed_by=self.owner))
         resp = self.client.post(f"/api/vehicles/{self.vehicle.id}/work-orders/", {}, format="json")
         self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
 
