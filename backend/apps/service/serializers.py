@@ -3,8 +3,8 @@
 # =============================================================================
 from decimal import Decimal
 
-from apps.inventory.fitment import resolve_vehicle_model
-from apps.inventory.vehicle_catalog import BRANDS, brand_label
+from apps.inventory.fitment import latest_year, resolve_vehicle_model
+from apps.inventory.vehicle_catalog import BRANDS, EARLIEST_YEAR, brand_label
 from rest_framework import serializers
 
 from .models import (VEHICLE_CLASSES, Customer, CustomerFieldChange,
@@ -284,6 +284,19 @@ class VehicleSerializer(serializers.ModelSerializer):
         # 12 Dec 2026 — one spelling per plate: "bp  2344as " stays as typed
         # apart from case and spaces -> "BP 2344AS".
         return " ".join(str(value or "").split()).upper()
+
+    def validate_manufacture_year(self, value):
+        """
+        28 Dec 2026 — 1950 to next year, the same limits as part fitment.
+        A year sent back unchanged always passes: a customer who registers
+        online gets a vehicle with year 0 ("not known yet"), and editing its
+        colour must not fail because of it.
+        """
+        if self.instance is not None and value == self.instance.manufacture_year:
+            return value
+        if not EARLIEST_YEAR <= value <= latest_year():
+            raise serializers.ValidationError(f"Tahun antara {EARLIEST_YEAR} dan {latest_year()}.")
+        return value
 
     def validate(self, attrs):
         attrs = super().validate(attrs)

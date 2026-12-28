@@ -141,6 +141,26 @@ class VehicleBrandModelEditTests(DirectoryTestBase):
             VehicleFieldChange.objects.filter(field_name="registration_expiry", new_value="").count(), 1,
         )
 
+    def test_a_year_that_cannot_be_right_is_refused(self):
+        for year in (0, 1949, date.today().year + 2):
+            with self.subTest(year=year):
+                resp = self.put({"manufacture_year": year})
+                self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertIn("manufacture_year", resp.data["errors"])
+                self.assertEqual(self.create_vehicle(manufacture_year=year).status_code, status.HTTP_400_BAD_REQUEST)
+        self.legacy.refresh_from_db()
+        self.assertEqual(self.legacy.manufacture_year, 2018)
+        for year in (1950, date.today().year):
+            self.assertEqual(self.put({"manufacture_year": year}).status_code, status.HTTP_200_OK)
+
+    def test_a_year_not_known_yet_does_not_stop_other_edits(self):
+        # A customer who registers online gets a vehicle with year 0.
+        Vehicle.objects.filter(pk=self.legacy.pk).update(manufacture_year=0)
+        resp = self.put({"manufacture_year": 0, "color": "Hitam"})
+        self.assertEqual(resp.status_code, status.HTTP_200_OK, resp.data)
+        self.assertEqual(self.put({"manufacture_year": 2019}).status_code, status.HTTP_200_OK)
+        self.assertEqual(self.put({"manufacture_year": 0}).status_code, status.HTTP_400_BAD_REQUEST)
+
     def test_merek_without_model_is_refused_on_an_old_vehicle(self):
         resp = self.put({"brand": "SUZUKI"})
         self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
