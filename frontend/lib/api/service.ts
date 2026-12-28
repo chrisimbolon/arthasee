@@ -410,7 +410,7 @@ export const vehiclesApi = {
     const { data } = await api.post("/api/vehicles/", payload);
     return data.vehicle;
   },
-  async update(id: string, payload: Partial<VehicleCreatePayload>): Promise<Vehicle> {
+  async update(id: string, payload: VehicleEditPayload): Promise<Vehicle> {
     const { data } = await api.put(`/api/vehicles/${id}/`, payload);
     return data.vehicle;
   },
@@ -457,7 +457,7 @@ export interface VehicleEditPayload {
   chassis_number?:       string;
   engine_number?:        string;
   bpkb_number?:          string;
-  registration_expiry?:  string;
+  registration_expiry?:  string | null;   // null = no date; "" is refused
   current_odometer_km?:  number;
 }
 

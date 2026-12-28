@@ -5,7 +5,7 @@
 // what the form holds while typing (strings), its checks, and the payload.
 // The backend checks everything again (apps/service VehicleSerializer);
 // these only catch mistakes before the request.
-import type { VehicleCreatePayload } from "@/lib/api/service";
+import type { VehicleCreatePayload, VehicleEditPayload } from "@/lib/api/service";
 
 export interface VehicleDraft {
   plate_number:        string;
@@ -71,6 +71,30 @@ export function draftToPayload(d: VehicleDraft): Omit<VehicleCreatePayload, "cus
   if (d.engine_number.trim()) payload.engine_number = d.engine_number.trim().toUpperCase();
   if (d.bpkb_number.trim()) payload.bpkb_number = d.bpkb_number.trim().toUpperCase();
   return payload;
+}
+
+/**
+ * What Edit Data Kendaraan sends. A date box left empty (or cleared) holds
+ * "", which the backend refuses as a wrong date format; null means "no date".
+ */
+export function vehicleEditPayload(form: VehicleEditPayload): VehicleEditPayload {
+  return { ...form, registration_expiry: form.registration_expiry || null };
+}
+
+const EDIT_LABELS: Record<string, string> = {
+  plate_number: "Nomor Plat", manufacture_year: "Tahun Pembuatan", brand: "Merek", model_name: "Model",
+  body_style: "Jenis Bodi", color: "Warna", chassis_number: "No. Rangka", engine_number: "No. Mesin",
+  bpkb_number: "No. BPKB", registration_expiry: "STNK Berlaku Sampai", current_odometer_km: "KM Saat Ini",
+};
+
+/** Backend field errors, each naming its field unless the message already does. */
+export function vehicleEditErrors(errors: unknown): string[] {
+  if (!errors || typeof errors !== "object") return [];
+  return Object.entries(errors as Record<string, unknown>).flatMap(([field, value]) =>
+    apiFieldErrors({ [field]: value }).map((message) => {
+      const label = EDIT_LABELS[field];
+      return label && !message.toLowerCase().includes(label.toLowerCase()) ? `${label}: ${message}` : message;
+    }));
 }
 
 /** Backend field errors ({plate_number: ["..."]}) as one readable line each. */

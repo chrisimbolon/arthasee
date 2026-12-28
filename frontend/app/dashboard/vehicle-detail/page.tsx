@@ -65,12 +65,13 @@ import { EstimateStatus, EstimateSummary, estimatesApi } from "@/lib/api/estimat
 import { newJobGate, unpaidJobsFromError, UnpaidJobsReport } from "@/lib/api/unpaidJobs";
 import { LaborLinePayload, invoicesApi } from "@/lib/api/invoicing";
 import { IncomingLetter, lettersApi } from "@/lib/api/letters";
-import { ServiceRecord, VEHICLE_CLASSES, Vehicle, VehicleEditPayload, VehicleFieldChange, isVehicleClass, vehiclesApi } from "@/lib/api/service";
+import { ServiceRecord, VEHICLE_CLASSES, Vehicle, VehicleFieldChange, isVehicleClass, vehiclesApi } from "@/lib/api/service";
 import { WorkOrderStatus, WorkOrderSummary, workOrdersApi } from "@/lib/api/workorders";
 import { formatDateID } from "@/lib/format";
 import BrandModelSelect from "@/components/customers/BrandModelSelect";
 import { guessBrandModel } from "@/lib/customerDirectory";
 import { useVehicleCatalog } from "@/lib/useVehicleCatalog";
+import { vehicleEditErrors, vehicleEditPayload } from "@/lib/vehicleForm";
 import { AlertTriangle, ArrowLeft, Calendar, ChevronDown, ChevronRight, ClipboardList, FileSearch, FileText, Inbox, Loader2, Pencil, Plus, Receipt, Trash2, Wrench } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -315,15 +316,14 @@ function VehicleEditCard({ vehicle, onSaved }: { vehicle: Vehicle; onSaved: () =
     }
     setSaving(true);
     setError(null);
-    const payload: VehicleEditPayload = form;
     try {
-      await vehiclesApi.update(vehicle.id, payload);
+      await vehiclesApi.update(vehicle.id, vehicleEditPayload(form));
       setEditing(false);
       setCollapsed(false);
       onSaved();
     } catch (err) {
-      const errors = (err as { response?: { data?: { errors?: Record<string, string[]> } } })?.response?.data?.errors;
-      const lines = errors ? Object.values(errors).flat().map(String) : [];
+      const errors = (err as { response?: { data?: { errors?: unknown } } })?.response?.data?.errors;
+      const lines = vehicleEditErrors(errors);
       setError(lines.length > 0 ? lines.join(" ") : "Gagal menyimpan perubahan.");
     } finally {
       setSaving(false);
