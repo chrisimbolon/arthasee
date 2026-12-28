@@ -23,6 +23,7 @@ import { ActionItemsProvider } from "./ActionItemsContext";
 import MobileBottomBar from "./MobileBottomBar";
 import MobileTopBar from "./MobileTopBar";
 import NavDrawer from "./NavDrawer";
+import NewVersionBar from "./NewVersionBar";
 import Sidebar from "./Sidebar";
 
 // Per device, per browser — a convenience, never required. Wrapped in
@@ -79,6 +80,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         </div>
         {mode === "narrow" && <MobileBottomBar onOpenMenu={openDrawer} menuOpen={drawerOpen} />}
         <NavDrawer open={drawerOpen && mode !== "wide"} onClose={closeDrawer} />
+        <NewVersionBar />
       </div>
     </ActionItemsProvider>
   );

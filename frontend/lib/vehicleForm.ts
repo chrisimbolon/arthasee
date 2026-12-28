@@ -5,7 +5,7 @@
 // what the form holds while typing (strings), its checks, and the payload.
 // The backend checks everything again (apps/service VehicleSerializer);
 // these only catch mistakes before the request.
-import type { VehicleCreatePayload, VehicleEditPayload } from "@/lib/api/service";
+import type { Vehicle, VehicleCreatePayload, VehicleEditPayload } from "@/lib/api/service";
 
 export interface VehicleDraft {
   plate_number:        string;
@@ -33,14 +33,18 @@ export function emptyVehicleDraft(): VehicleDraft {
 
 export type VehicleDraftField = keyof VehicleDraft;
 
+function yearProblem(year: string, latestYear: number): string | undefined {
+  if (!/^\d{4}$/.test(year)) return "Tahun 4 angka, mis. 2018.";
+  if (Number(year) < EARLIEST_VEHICLE_YEAR || Number(year) > latestYear)
+    return `Tahun antara ${EARLIEST_VEHICLE_YEAR} dan ${latestYear}.`;
+}
+
 /** Field -> problem; empty when the draft can be sent. */
 export function vehicleDraftProblems(d: VehicleDraft, latestYear: number): Partial<Record<VehicleDraftField, string>> {
   const out: Partial<Record<VehicleDraftField, string>> = {};
   if (!d.plate_number.trim()) out.plate_number = "Isi nomor plat.";
-  const year = d.manufacture_year.trim();
-  if (!/^\d{4}$/.test(year)) out.manufacture_year = "Tahun 4 angka, mis. 2018.";
-  else if (Number(year) < EARLIEST_VEHICLE_YEAR || Number(year) > latestYear)
-    out.manufacture_year = `Tahun antara ${EARLIEST_VEHICLE_YEAR} dan ${latestYear}.`;
+  const year = yearProblem(d.manufacture_year.trim(), latestYear);
+  if (year) out.manufacture_year = year;
   if (!d.brand) out.brand = "Pilih merek.";
   if (!d.model_name) out.model_name = "Pilih model.";
   if (d.current_odometer_km.trim() && !/^[\d.\s]+$/.test(d.current_odometer_km.trim()))
@@ -74,11 +78,39 @@ export function draftToPayload(d: VehicleDraft): Omit<VehicleCreatePayload, "cus
 }
 
 /**
- * What Edit Data Kendaraan sends. A date box left empty (or cleared) holds
- * "", which the backend refuses as a wrong date format; null means "no date".
+ * Edit Data Kendaraan, filled from the vehicle. Year and KM are text while
+ * typing: as numbers, a cleared box turned into 0 and saved as 0.
+ * Year 0 = not known yet (customer registered online): an empty box.
  */
-export function vehicleEditPayload(form: VehicleEditPayload): VehicleEditPayload {
-  return { ...form, registration_expiry: form.registration_expiry || null };
+export function vehicleToDraft(v: Vehicle): VehicleDraft {
+  return {
+    plate_number: v.plate_number, manufacture_year: v.manufacture_year ? String(v.manufacture_year) : "",
+    brand: v.brand, model_name: v.model_name, body_style: v.body_style,
+    current_odometer_km: String(v.current_odometer_km), color: v.color,
+    registration_expiry: v.registration_expiry ?? "",
+    chassis_number: v.chassis_number, engine_number: v.engine_number, bpkb_number: v.bpkb_number,
+  };
+}
+
+/** The same checks as a new vehicle, but a year nobody touched never stops an edit. */
+export function vehicleEditProblems(d: VehicleDraft, v: Vehicle, latestYear: number): Partial<Record<VehicleDraftField, string>> {
+  const out = vehicleDraftProblems(d, latestYear);
+  if (d.manufacture_year.trim() === vehicleToDraft(v).manufacture_year) delete out.manufacture_year;
+  if (!/\d/.test(d.current_odometer_km)) out.current_odometer_km = "Isi KM, mis. 45.000.";
+  return out;
+}
+
+/**
+ * What Edit Data Kendaraan sends: every field, so a cleared one is cleared.
+ * An empty date must be null; "" is refused as a wrong date format.
+ */
+export function vehicleEditPayload(d: VehicleDraft): VehicleEditPayload {
+  return {
+    ...d,
+    manufacture_year: Number(d.manufacture_year.trim()),
+    current_odometer_km: Number(d.current_odometer_km.replace(/\D/g, "")),
+    registration_expiry: d.registration_expiry || null,
+  };
 }
 
 const EDIT_LABELS: Record<string, string> = {

@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "prebuild": "node scripts/check-no-utc-dates.js",
+    "prebuild": "node scripts/check-no-utc-dates.js && node scripts/write-version.js",
     "build": "next build",
     "start": "next start",
     "lint": "eslint ."

@@ -33,6 +33,8 @@ frontend/.next/
 # and must stay gitignored the same way backend/staticfiles/ does.
 frontend/out/
 frontend/build/
+# made by every build (scripts/write-version.js)
+frontend/public/version.json
 
 frontend/.vercel
 frontend/*.tsbuildinfo

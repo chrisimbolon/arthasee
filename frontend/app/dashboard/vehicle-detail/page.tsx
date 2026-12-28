@@ -71,7 +71,7 @@ import { formatDateID } from "@/lib/format";
 import BrandModelSelect from "@/components/customers/BrandModelSelect";
 import { guessBrandModel } from "@/lib/customerDirectory";
 import { useVehicleCatalog } from "@/lib/useVehicleCatalog";
-import { vehicleEditErrors, vehicleEditPayload } from "@/lib/vehicleForm";
+import { VehicleDraft, VehicleDraftField, vehicleEditErrors, vehicleEditPayload, vehicleEditProblems, vehicleToDraft } from "@/lib/vehicleForm";
 import { AlertTriangle, ArrowLeft, Calendar, ChevronDown, ChevronRight, ClipboardList, FileSearch, FileText, Inbox, Loader2, Pencil, Plus, Receipt, Trash2, Wrench } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -268,30 +268,16 @@ function VehicleEditCard({ vehicle, onSaved }: { vehicle: Vehicle; onSaved: () =
   // time anyone edits it.
   const { catalog, failed: catalogFailed, reload: reloadCatalog } = useVehicleCatalog();
   const isLegacy = !vehicle.brand;
-  const [form, setForm] = useState({
-    plate_number: vehicle.plate_number,
-    brand: vehicle.brand, model_name: vehicle.model_name, manufacture_year: vehicle.manufacture_year,
-    body_style: vehicle.body_style, color: vehicle.color,
-    chassis_number: vehicle.chassis_number, engine_number: vehicle.engine_number,
-    bpkb_number: vehicle.bpkb_number, registration_expiry: vehicle.registration_expiry ?? "",
-    current_odometer_km: vehicle.current_odometer_km,
-  });
+  const [form, setForm] = useState<VehicleDraft>(() => vehicleToDraft(vehicle));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [brandProblems, setBrandProblems] = useState<{ brand?: string; model_name?: string }>({});
+  const [problems, setProblems] = useState<Partial<Record<VehicleDraftField, string>>>({});
 
   function startEditing() {
     const picked = isLegacy ? guessBrandModel(vehicle.model, catalog) : { brand: vehicle.brand, model_name: vehicle.model_name };
-    setBrandProblems({});
-    setForm({
-      plate_number: vehicle.plate_number,
-      brand: picked.brand, model_name: picked.model_name, manufacture_year: vehicle.manufacture_year,
-      body_style: vehicle.body_style, color: vehicle.color,
-      chassis_number: vehicle.chassis_number, engine_number: vehicle.engine_number,
-      bpkb_number: vehicle.bpkb_number, registration_expiry: vehicle.registration_expiry ?? "",
-      current_odometer_km: vehicle.current_odometer_km,
-    });
+    setProblems({});
+    setForm({ ...vehicleToDraft(vehicle), ...picked });
     setError(null);
     setEditing(true);
   }
@@ -306,12 +292,12 @@ function VehicleEditCard({ vehicle, onSaved }: { vehicle: Vehicle; onSaved: () =
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
-    const problems: { brand?: string; model_name?: string } = {};
-    if (!form.brand) problems.brand = "Pilih merek.";
-    if (!form.model_name) problems.model_name = "Pilih model.";
-    setBrandProblems(problems);
-    if (problems.brand || problems.model_name) {
-      setError("Pilih Merek dan Model dari daftar sebelum menyimpan.");
+    const found = vehicleEditProblems(form, vehicle, catalog?.latest_year ?? new Date().getFullYear() + 1);
+    setProblems(found);
+    if (Object.keys(found).length > 0) {
+      setError(found.brand || found.model_name
+        ? "Pilih Merek dan Model dari daftar sebelum menyimpan."
+        : "Belum tersimpan. Periksa data yang ditandai.");
       return;
     }
     setSaving(true);
@@ -336,7 +322,7 @@ function VehicleEditCard({ vehicle, onSaved }: { vehicle: Vehicle; onSaved: () =
     { label: "Merek / Model", value: vehicle.brand
         ? `${vehicle.brand_label} ${vehicle.model_name}`
         : `${vehicle.model} — belum dipilih dari daftar (klik Edit)` },
-    { label: "Tahun Pembuatan", value: String(vehicle.manufacture_year) },
+    { label: "Tahun Pembuatan", value: vehicle.manufacture_year ? String(vehicle.manufacture_year) : "" },
     { label: "Jenis Bodi", value: vehicle.body_style },
     { label: "Warna", value: vehicle.color },
     { label: "No. Rangka", value: vehicle.chassis_number },
@@ -388,8 +374,10 @@ function VehicleEditCard({ vehicle, onSaved }: { vehicle: Vehicle; onSaved: () =
       )}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 14, marginBottom: 20 }}>
         <div>
-          <label className="label">Nomor Plat</label>
-          <input className="input" value={form.plate_number} onChange={(e) => setForm({ ...form, plate_number: e.target.value })} />
+          <label className="label" htmlFor="edit-vehicle-plate">Nomor Plat</label>
+          <input id="edit-vehicle-plate" className="input" value={form.plate_number} style={problems.plate_number ? { borderColor: "var(--danger)" } : undefined}
+            onChange={(e) => setForm({ ...form, plate_number: e.target.value })} />
+          <FieldProblem text={problems.plate_number} />
         </div>
         {catalogFailed ? (
           <div style={{ gridColumn: "1 / -1", fontSize: 13, color: "var(--danger)" }}>
@@ -399,7 +387,7 @@ function VehicleEditCard({ vehicle, onSaved }: { vehicle: Vehicle; onSaved: () =
         ) : (
           <BrandModelSelect
             idPrefix="edit-vehicle" brand={form.brand} modelName={form.model_name} catalog={catalog}
-            onCatalogRefresh={reloadCatalog} disabled={saving} problems={brandProblems}
+            onCatalogRefresh={reloadCatalog} disabled={saving} problems={{ brand: problems.brand, model_name: problems.model_name }}
             onChange={(next) => setForm({ ...form, ...next })}
           />
         )}
@@ -409,8 +397,11 @@ function VehicleEditCard({ vehicle, onSaved }: { vehicle: Vehicle; onSaved: () =
           </div>
         )}
         <div>
-          <label className="label">Tahun Pembuatan</label>
-          <input className="input" type="number" value={form.manufacture_year} onChange={(e) => setForm({ ...form, manufacture_year: Number(e.target.value) })} />
+          <label className="label" htmlFor="edit-vehicle-year">Tahun Pembuatan</label>
+          <input id="edit-vehicle-year" className="input" inputMode="numeric" maxLength={4} placeholder="2018" value={form.manufacture_year}
+            style={problems.manufacture_year ? { borderColor: "var(--danger)" } : undefined}
+            onChange={(e) => setForm({ ...form, manufacture_year: e.target.value.replace(/\D/g, "") })} />
+          <FieldProblem text={problems.manufacture_year} />
         </div>
         <div>
           {/* 20 Oct 2026 (Phase 21, Task 21.3) — the price class for Daftar
@@ -446,8 +437,11 @@ function VehicleEditCard({ vehicle, onSaved }: { vehicle: Vehicle; onSaved: () =
           <input className="input" type="date" value={form.registration_expiry} onChange={(e) => setForm({ ...form, registration_expiry: e.target.value })} />
         </div>
         <div>
-          <label className="label">KM Saat Ini</label>
-          <input className="input" type="number" value={form.current_odometer_km} onChange={(e) => setForm({ ...form, current_odometer_km: Number(e.target.value) })} />
+          <label className="label" htmlFor="edit-vehicle-km">KM Saat Ini</label>
+          <input id="edit-vehicle-km" className="input" inputMode="numeric" value={form.current_odometer_km}
+            style={problems.current_odometer_km ? { borderColor: "var(--danger)" } : undefined}
+            onChange={(e) => setForm({ ...form, current_odometer_km: e.target.value })} />
+          <FieldProblem text={problems.current_odometer_km} />
         </div>
       </div>
       <div style={{ display: "flex", gap: 8 }}>
@@ -460,6 +454,10 @@ function VehicleEditCard({ vehicle, onSaved }: { vehicle: Vehicle; onSaved: () =
       </div>
     </form>
   );
+}
+
+function FieldProblem({ text }: { text?: string }) {
+  return text ? <div role="alert" style={{ fontSize: 12, color: "var(--danger)", marginTop: 4 }}>{text}</div> : null;
 }
 
 function formatChangedAt(iso: string): string {
