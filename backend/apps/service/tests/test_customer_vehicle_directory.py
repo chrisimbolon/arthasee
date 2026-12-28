@@ -125,6 +125,22 @@ class VehicleBrandModelEditTests(DirectoryTestBase):
         self.assertEqual(changes["brand"], ("", "Suzuki"))
         self.assertEqual(changes["model_name"], ("", "Ertiga"))
 
+    def test_the_edit_form_saves_without_an_stnk_date_and_can_clear_one(self):
+        # 28 Dec 2026 — the form sends null for an empty STNK date.
+        body = {"brand": "TOYOTA", "model_name": "Rush", "body_style": "SUV", "registration_expiry": None}
+        resp = self.put(body)
+        self.assertEqual(resp.status_code, status.HTTP_200_OK, resp.data)
+        self.assertEqual(resp.data["vehicle"]["body_style"], "SUV")
+        self.assertFalse(VehicleFieldChange.objects.filter(field_name="registration_expiry").exists())
+
+        self.assertEqual(self.put({"registration_expiry": "2027-03-15"}).status_code, status.HTTP_200_OK)
+        self.assertEqual(self.put(body).status_code, status.HTTP_200_OK)
+        self.legacy.refresh_from_db()
+        self.assertIsNone(self.legacy.registration_expiry)
+        self.assertEqual(
+            VehicleFieldChange.objects.filter(field_name="registration_expiry", new_value="").count(), 1,
+        )
+
     def test_merek_without_model_is_refused_on_an_old_vehicle(self):
         resp = self.put({"brand": "SUZUKI"})
         self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
